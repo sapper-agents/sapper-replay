@@ -65,3 +65,8 @@ test("version 2 accepts one form of each replay; version 1 keeps its looser form
   expect(issues(loose)).toBeUndefined();
   expect(bundleHash(loose as unknown as Bundle)).not.toBe(bundleHash({ ...loose, calls: [{ create: "0x60", data: "0xab", value: "7" }] } as unknown as Bundle));
 });
+
+test("a chain id is a positive integer", () => {
+  for (const chainId of [0, -1, 1.5]) expect(bundle.safeParse({ ...plain, chainId }).success).toBe(false);
+  expect(bundle.safeParse({ ...plain, chainId: 1 }).success).toBe(true);
+});

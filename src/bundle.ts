@@ -77,7 +77,7 @@ function canonicalV2(b: { version: number; calls: z.infer<typeof call>[]; deploy
 export const bundle = z
   .object({
     version: z.union([z.literal(1), z.literal(2)]),
-    chainId: z.number().int(),
+    chainId: z.number().int().positive(),
     target: addr,
     forkBlock: z.number().int().nonnegative(),
     deployer: addr.optional(),
