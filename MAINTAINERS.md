@@ -19,6 +19,7 @@ Synced from monorepo commit `a092cbe` (branch `release/train`, the Elysium relea
 | `src/rubric.ts`, `src/commitment.ts` | `integrations/operator/src/replay/` | none |
 | `scripts/build-v4.ts` | `services/scripts/build-v4.ts` | writes `src/v4/` |
 | `test/`, `fixtures/` | `services/test/`, `services/fixtures/` | engine tests only |
+| `src/cli.ts`, `examples/` | none | exist only here |
 
 Imports are the only other difference: paths are local and nothing here imports private code. `integrations/operator/src/replay/` in the monorepo is a second standalone copy of the same engine; keep the three in step.
 
