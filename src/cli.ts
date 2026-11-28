@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { BaseError, isAddress, type Address, type Hex } from "viem";
 import { z } from "zod";
 import { bundle as bundleSchema, bundleHash } from "./bundle";
-import { invariantsRoot, rule } from "./rules";
+import { invariantsRoot, ruleSet } from "./rules";
 import { fork, type Fork } from "./anvil";
 import { passes, replay, resultHash, watchedAssets } from "./replay";
 import { commitmentOf, voteCommitmentOf } from "./commitment";
@@ -76,7 +76,7 @@ async function read<S extends z.ZodType>(schema: S, path: string | undefined, fl
   return parsed.data;
 }
 
-const readRules = (path?: string) => (path ? read(rule.array(), path, "--rules") : Promise.resolve([]));
+const readRules = (path?: string) => (path ? read(ruleSet, path, "--rules") : Promise.resolve([]));
 const readBundle = (path?: string) => read(bundleSchema, path, "--bundle");
 const command = positionals[0];
 

@@ -1,5 +1,5 @@
 export { ATTACKER_ETH, MAX_CALLS, MAX_DEPLOY, MAX_SETUP_CALLS, bundle, bundleHash, setup, type Bundle, type BundleCall, type Setup } from "./bundle";
-export { canonicalJson, evaluate, hashJson, invariantsRoot, leaf, merkleRoot, normalize, operandCall, probesIn, rule, type Evaluation, type Operand, type Rule } from "./rules";
+export { canonicalJson, evaluate, hashJson, invariantsRoot, leaf, merkleRoot, normalize, operandCall, probesIn, rule, ruleSet, type Evaluation, type Operand, type Rule } from "./rules";
 export { MEASURES, PROBE, PROBE_LIQUIDITY, PROBE_OPERATOR, TEST_TOKEN, poolId, poolKey, type PoolKey, type Probe } from "./probe";
 export { hasProbes, prepareProbes, type Seeded } from "./seed";
 export { expandPack, packInput, PACKS, testPool, V4_CHAINS, V4_DEPLOYMENTS, type PackInput } from "./packs";

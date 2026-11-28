@@ -115,7 +115,7 @@ A rule compares two operands. An operand is a view call or a constant.
 }
 ```
 
-`op` is one of `==`, `!=`, `>=`, `<=`, `>`, `<`. A call that reverts counts as a broken rule. The rules root is a sorted-pair keccak Merkle root over the keccak hash of each rule's canonical JSON (keys sorted, addresses lowercased), the layout OpenZeppelin's `MerkleProof` verifies.
+`op` is one of `==`, `!=`, `>=`, `<=`, `>`, `<`. `fn` is a function signature that returns exactly one value, and `args` holds one string per input, each valid for its type (`true` or `false` for a `bool`). Rule ids are unique within a contract's rules. A call that reverts counts as a broken rule. The rules root is a sorted-pair keccak Merkle root over the keccak hash of each rule's canonical JSON (keys sorted, addresses lowercased), the layout OpenZeppelin's `MerkleProof` verifies.
 
 ### Uniswap v4 hooks (0.2.0)
 

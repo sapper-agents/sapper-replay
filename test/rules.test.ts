@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { invariantsRoot, leaf, merkleRoot, type Rule } from "../src/rules";
+import { invariantsRoot, leaf, merkleRoot, rule as ruleSchema, ruleSet, type Rule } from "../src/rules";
 import { receiptHash, verifyChain, ZERO, type ReceiptBody } from "../src/receipts";
 import { commitmentOf } from "../src/commitment";
 
@@ -42,4 +42,26 @@ test("receipts without tags or payload keep their hashes", () => {
   expect(receiptHash({ ...body, tags: [] })).toBe(receiptHash(body));
   expect(receiptHash({ ...body, tags: ["evm_only"] })).not.toBe(receiptHash(body));
   expect(receiptHash({ ...body, payload: { rounds: [1] } })).not.toBe(receiptHash(body));
+});
+
+test("a rule's call must encode: one return value, one value per input, each of its type", () => {
+  const T = "0x00000000000000000000000000000000000000aa";
+  const call = (fn: string, args: string[]) => ({ id: "rule-r", description: "rule r", lhs: { call: { target: T, fn, args } }, op: "==", rhs: { const: "1" } });
+  const refused = (r: unknown) => ruleSchema.safeParse(r).error?.issues.map((i) => `${i.path.join(".")} ${i.message}`);
+  expect(refused(call("balanceOf(address) view returns (uint256)", [T]))).toBeUndefined();
+  expect(refused(call(" totalAssets() view returns (uint256) ", []))).toBeUndefined();
+  expect(refused(call("check(bool,int8,bytes32) view returns (bool)", ["false", "-128", `0x${"00".repeat(32)}`]))).toBeUndefined();
+  expect(refused(call("not a function sig", []))).toEqual(["lhs.call.fn must be a function signature that returns exactly one value"]);
+  expect(refused(call("pair() view returns (uint256, uint256)", []))).toEqual(["lhs.call.fn must be a function signature that returns exactly one value"]);
+  expect(refused(call("balanceOf(address) view returns (uint256)", []))).toEqual(["lhs.call.args has 0 values, the function takes 1"]);
+  expect(refused(call("totalAssets() view returns (uint256)", ["1"]))).toEqual(["lhs.call.args has 1 values, the function takes 0"]);
+  expect(refused(call("vals(uint256) view returns (uint256)", ["abc"]))).toEqual(["lhs.call.args.0 is not a valid uint256"]);
+  expect(refused(call("small(uint8) view returns (uint256)", ["256"]))).toEqual(["lhs.call.args.0 is not a valid uint8"]);
+  expect(refused(call("on(bool) view returns (uint256)", ["yes"]))).toEqual(["lhs.call.args.0 is not a valid bool"]);
+  expect(refused(call("of(address) view returns (uint256)", ["0x12"]))).toEqual(["lhs.call.args.0 is not a valid address"]);
+});
+
+test("rule ids are unique within a rule set", () => {
+  expect(ruleSet.safeParse([rule("aa"), rule("bb")]).success).toBe(true);
+  expect(ruleSet.safeParse([rule("aa"), rule("bb"), rule("aa")]).error?.issues.map((i) => `${i.path.join(".")} ${i.message}`)).toEqual(["2.id aa is used by an earlier rule"]);
 });

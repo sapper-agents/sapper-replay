@@ -1,4 +1,4 @@
-import { ContractFunctionRevertedError, decodeFunctionResult, encodeFunctionData, ExecutionRevertedError, keccak256, parseAbiItem, toBytes, type Abi, type AbiFunction, type Address, type BaseError, type CallParameters, type Hex, type PublicClient } from "viem";
+import { ContractFunctionRevertedError, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, ExecutionRevertedError, keccak256, parseAbiItem, toBytes, type Abi, type AbiFunction, type AbiParameter, type Address, type BaseError, type CallParameters, type Hex, type PublicClient } from "viem";
 import { z } from "zod";
 import { normalizeProbe, probeCall, probeOperand, type Probe } from "./probe";
 
@@ -10,13 +10,57 @@ const operand = z.union([
   probeOperand,
 ]);
 
-export const rule = z.object({
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/),
-  description: z.string().min(4).max(240),
-  lhs: operand,
-  op: z.enum(["==", "!=", ">=", "<=", ">", "<"]),
-  rhs: operand,
-  severity: z.enum(["Critical", "High", "Medium", "Low"]).optional(),
+// A call operand that would fail to encode is refused here rather than read as a revert, which would break the rule.
+function checkCall(c: { fn: string; args: string[] }, path: (string | number)[], ctx: z.RefinementCtx) {
+  let fn: AbiFunction;
+  try {
+    fn = parseFn(c.fn);
+  } catch {
+    ctx.addIssue({ code: "custom", path: [...path, "fn"], message: "must be a function signature that returns exactly one value" });
+    return;
+  }
+  if (c.args.length !== fn.inputs.length) {
+    ctx.addIssue({ code: "custom", path: [...path, "args"], message: `has ${c.args.length} values, the function takes ${fn.inputs.length}` });
+    return;
+  }
+  fn.inputs.forEach((input, i) => {
+    if (!coerces(input, c.args[i]!)) ctx.addIssue({ code: "custom", path: [...path, "args", i], message: `is not a valid ${input.type}` });
+  });
+}
+
+function coerces(input: AbiParameter, raw: string) {
+  if (input.type === "bool") return raw === "true" || raw === "false";
+  try {
+    encodeAbiParameters([input], [coerceArg(input.type, raw)]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const rule = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/),
+    description: z.string().min(4).max(240),
+    lhs: operand,
+    op: z.enum(["==", "!=", ">=", "<=", ">", "<"]),
+    rhs: operand,
+    severity: z.enum(["Critical", "High", "Medium", "Low"]).optional(),
+  })
+  .superRefine((r, ctx) => {
+    for (const side of ["lhs", "rhs"] as const) {
+      const o = r[side];
+      if ("call" in o) checkCall(o.call, [side, "call"], ctx);
+    }
+  });
+
+// The rules registered for one contract. A claim names its rule by id, so ids are unique.
+export const ruleSet = z.array(rule).superRefine((rules, ctx) => {
+  const seen = new Set<string>();
+  rules.forEach((r, i) => {
+    if (seen.has(r.id)) ctx.addIssue({ code: "custom", path: [i, "id"], message: `${r.id} is used by an earlier rule` });
+    seen.add(r.id);
+  });
 });
 
 export type Rule = z.infer<typeof rule>;
@@ -66,7 +110,8 @@ export function merkleRoot(leaves: Hex[]): Hex {
 
 export const invariantsRoot = (rules: Rule[]) => merkleRoot(rules.map(leaf));
 
-function parseFn(fn: string): AbiFunction {
+function parseFn(raw: string): AbiFunction {
+  const fn = raw.trim();
   const item = parseAbiItem(fn.startsWith("function ") ? fn : `function ${fn}`) as AbiFunction;
   if (item.type !== "function" || item.outputs.length !== 1) throw new Error(`rule call must return one value: ${fn}`);
   return item;
