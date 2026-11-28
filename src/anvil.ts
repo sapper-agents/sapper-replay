@@ -30,15 +30,26 @@ async function freePort() {
   return port;
 }
 
-export async function ready(url: string, proc: Bun.Subprocess, timeoutMs: number) {
+const exited = (proc: Bun.Subprocess) => proc.exitCode !== null || proc.signalCode !== null;
+
+// Waits until `url` answers with `chainId` while `proc` is still running. anvil binds its port only once a fork has
+// fetched its starting state, and until then another process can take the port it was given, so an answer alone
+// does not prove it came from `proc`.
+export async function ready(url: string, proc: Bun.Subprocess, timeoutMs: number, chainId: number) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (proc.exitCode !== null || proc.signalCode !== null) throw new Error(`anvil exited with ${proc.exitCode ?? proc.signalCode}`);
+    if (exited(proc)) throw new Error(`anvil exited with ${proc.exitCode ?? proc.signalCode}`);
+    let served: number | undefined;
     try {
       const signal = AbortSignal.timeout(Math.max(1, Math.min(1_000, deadline - Date.now())));
       const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }), signal });
-      if (res.ok) return;
+      if (res.ok) served = Number(((await res.json()) as { result?: string }).result);
     } catch {}
+    if (served !== undefined) {
+      if (exited(proc)) throw new Error(`anvil exited with ${proc.exitCode ?? proc.signalCode}`);
+      if (served !== chainId) throw new Error(`${url} serves chain ${served}, not the fork's chain ${chainId}`);
+      return;
+    }
     await Bun.sleep(100);
   }
   throw new Error("anvil did not start in time");
@@ -90,7 +101,7 @@ async function launch(opts: ForkOpts) {
   if (opts.signal?.aborted) kill();
   const url = `http://127.0.0.1:${port}`;
   try {
-    await ready(url, proc, opts.timeoutMs ?? 30_000);
+    await ready(url, proc, opts.timeoutMs ?? 30_000, opts.chainId);
   } catch (err) {
     proc.kill();
     const stderr = (await new Response(proc.stderr).text()).trim().split("\n").at(-1) ?? "";

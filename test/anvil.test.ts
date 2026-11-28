@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createPublicClient, http } from "viem";
 import { fork, mined, ready } from "../src/anvil";
-import { startChain } from "./chain";
+import { CHAIN_ID, startChain } from "./chain";
 
 test("forks of HyperEVM and its testnet take the large-block gas limit, not the pinned block's", async () => {
   for (const chainId of [998, 999]) {
@@ -35,7 +35,7 @@ test("waiting for anvil gives up on time even when its port never answers", asyn
   const proc = Bun.spawn(["sleep", "30"]);
   const started = Date.now();
   try {
-    await expect(ready(`http://127.0.0.1:${silent.port}`, proc, 1_500)).rejects.toThrow("anvil did not start in time");
+    await expect(ready(`http://127.0.0.1:${silent.port}`, proc, 1_500, 1)).rejects.toThrow("anvil did not start in time");
     expect(Date.now() - started).toBeLessThan(4_000);
   } finally {
     silent.stop(true);
@@ -43,3 +43,17 @@ test("waiting for anvil gives up on time even when its port never answers", asyn
     await proc.exited;
   }
 });
+
+test("waiting for anvil refuses an answer from another chain or after the process exited", async () => {
+  const other = await startChain(undefined, 8453);
+  const proc = Bun.spawn(["sleep", "30"]);
+  try {
+    await expect(ready(other.url, proc, 5_000, CHAIN_ID)).rejects.toThrow(`${other.url} serves chain 8453, not the fork's chain ${CHAIN_ID}`);
+    proc.kill();
+    await proc.exited;
+    await expect(ready(other.url, proc, 5_000, 8453)).rejects.toThrow("anvil exited");
+  } finally {
+    proc.kill();
+    other.stop();
+  }
+}, 30_000);
