@@ -57,12 +57,6 @@ const setupOf = (object: Strictness) =>
 
 export const setup = setupOf(z.object);
 
-// Version 2 runs one phase before the attacker's calls, always from an account that is not the attacker:
-// `deploy`, the creations and setup calls of code that is not on chain yet, sent by a fresh `deployer`
-// (deploying from the attacker would make it the owner of what it attacks); or `setup`, an operation queued in a
-// timelock, executed as the timelock would. Roles, rules and balances are measured from the state the phase
-// leaves. A bundle with neither stays version 1, byte for byte, so an engine that predates version 2 refuses what
-// it cannot replay rather than dropping a field it does not know.
 // Version 2 accepts one spelling of each replay, so a bundle cannot be resubmitted under a new hash: lowercase hex,
 // values without leading zeros, and no data beside creation code, which a create call sends on its own. Version 1
 // keeps the looser forms its hashes were computed from.
@@ -102,6 +96,12 @@ const versionOf = (version: 1 | 2, object: Strictness) =>
     claim: claimOf(object),
   });
 
+// Version 2 runs one phase before the attacker's calls, always from an account that is not the attacker:
+// `deploy`, the creations and setup calls of code that is not on chain yet, sent by a fresh `deployer`
+// (deploying from the attacker would make it the owner of what it attacks); or `setup`, an operation queued in a
+// timelock, executed as the timelock would. Roles, rules and balances are measured from the state the phase
+// leaves. A bundle with neither stays version 1, byte for byte, and one with a phase must say version 2, which an
+// engine that predates version 2 refuses outright instead of replaying the attack without the phase.
 export const bundle = z
   .discriminatedUnion("version", [versionOf(1, z.object), versionOf(2, z.strictObject)])
   .superRefine((b, ctx) => {
