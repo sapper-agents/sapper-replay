@@ -139,3 +139,17 @@ test("a call the node rejects ends the bundle and is measured the same on every 
   const deploy = await run({ ...plain(fresh()), version: 2, deployer, deploy: [{ create: `0x${"00".repeat(49_153)}`, data: "0x", value: "0" }] });
   expect(deploy.reason).toBe("deploy call 0 was rejected before it ran");
 }, 60_000);
+
+test("an attacker holding ETH or a watched token at the pinned block is not fresh", async () => {
+  const funded = privateKeyToAccount(KEYS[5]).address.toLowerCase() as Address;
+  expect(await chain.pub.getTransactionCount({ address: funded })).toBe(0);
+  const rich = await run(plain(funded));
+  expect(rich).toMatchObject({ attackerFresh: false, confirmed: false, reason: "attacker account is not fresh at the pinned block" });
+
+  const token = await deploy(chain, "Token.sol", "Token");
+  const holder = fresh();
+  const receipt = await send(chain, 0, token.address, token.abi, "mint", [holder, 1n]);
+  const b = { ...plain(holder), forkBlock: Number(receipt.blockNumber) };
+  expect((await run(b, [], [token.address])).attackerFresh).toBe(false);
+  expect((await run(b)).attackerFresh).toBe(true);
+}, 60_000);

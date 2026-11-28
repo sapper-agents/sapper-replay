@@ -86,9 +86,9 @@ function namesAttacker(attacker: Address, hexes: Hex[]) {
 
 const logHexes = (logs: Log[]) => logs.flatMap((l) => [...l.topics, l.data] as Hex[]);
 
-async function balanceOf(fork: Fork, token: string, who: Address) {
-  if (token === "eth") return (await fork.pub.getBalance({ address: who })).toString();
-  return ((await readView<bigint>(fork.pub, { address: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [who] })) ?? 0n).toString();
+async function balanceOf(fork: Fork, token: string, who: Address, blockNumber?: bigint) {
+  if (token === "eth") return (await fork.pub.getBalance({ address: who, blockNumber })).toString();
+  return ((await readView<bigint>(fork.pub, { address: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [who], blockNumber })) ?? 0n).toString();
 }
 
 // The node refused to send the transaction (value above the sender's balance, initcode over the size limit, more gas
@@ -195,11 +195,14 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
   if (fork.block !== b.forkBlock) throw new Error(`fork is pinned at ${fork.block}, bundle expects ${b.forkBlock}`);
   const pinned = BigInt(fork.base);
 
-  const [nonce, code] = await Promise.all([
+  // Fresh means never used: no transactions, no code and none of the watched assets, read before the engine funds
+  // anything.
+  const [nonce, code, held] = await Promise.all([
     fork.pub.getTransactionCount({ address: attacker, blockNumber: pinned }),
     fork.pub.getCode({ address: attacker, blockNumber: pinned }),
+    Promise.all(tokens.map((t) => balanceOf(fork, t, attacker, pinned))),
   ]);
-  const attackerFresh = nonce === 0 && (!code || code === "0x");
+  const attackerFresh = nonce === 0 && (!code || code === "0x") && held.every((x) => x === "0");
   const reserved = ([["attacker", b.attacker], ["deployer", b.deployer], ["setup executor", b.setup?.executor]] as const).find(([, a]) => a && isReserved(a));
   if (reserved) return { bundleHash: hash, attackerFresh, privileged: false, txs: [], rules: [], balances: [], target: [], confirmed: false, reason: `${reserved[0]} is a reserved address` };
 
