@@ -231,9 +231,10 @@ function deadUpstream() {
   return { url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
 }
 
-test("SIGTERM and SIGINT stop the fork, mid-replay or while it starts, and exit 143 and 130", async () => {
+test("SIGTERM, SIGHUP and SIGINT stop the fork, mid-replay or while it starts, and exit 143, 129 and 130", async () => {
   const cases = [
     { signal: "SIGTERM", code: 143, upstream: hangingUpstream() },
+    { signal: "SIGHUP", code: 129, upstream: hangingUpstream() },
     { signal: "SIGINT", code: 130, upstream: deadUpstream() },
   ] as const;
   for (const { signal, code, upstream } of cases) {
