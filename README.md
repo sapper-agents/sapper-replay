@@ -71,6 +71,20 @@ bun src/cli.ts replay --bundle bundle.json --rules rules.json --rpc <archive rpc
 
 The replay runs on a local fork. It sends nothing to the live chain and needs no key.
 
+## Try it on a local chain
+
+`examples/` holds two bundles to replay before a real finding arrives. `v1-bundle.json` takes the fees of a contract whose fee recipient anyone can set, and breaks a rule in `rules.json`. `v2-bundle.json` deploys a vault whose initializer runs twice, then takes its 5 ETH. Both run on a fresh local `anvil`:
+
+```sh
+anvil                       # in a second terminal
+forge build --root fixtures
+bun examples/deploy.ts      # puts the version 1 target on the chain
+bun src/cli.ts replay --bundle examples/v1-bundle.json --rules examples/rules.json --rpc http://127.0.0.1:8545
+bun src/cli.ts replay --bundle examples/v2-bundle.json --rpc http://127.0.0.1:8545
+```
+
+Each replay prints `"confirmed": true` and exits `0`. The contracts are vulnerable on purpose, so `examples/deploy.ts` runs only against a fresh local chain.
+
 ## Command line (0.2.0)
 
 From a clone of this repository, run each command as `bun src/cli.ts`, which runs the version checked out. A project that installs the package runs the same commands as `bunx sapper-replay`.
@@ -332,7 +346,7 @@ bun test
 
 `bun run fixtures` copies Uniswap's PoolManager and V4Quoter from Robinhood Chain into `fixtures/out` and checks each against its recorded code hash. Set `RPC_URL_4663` to read them from another endpoint.
 
-The suite seeds ten deliberately vulnerable contracts covering common bug classes (a re-runnable initializer, an unprotected setter, reentrancy, unbacked redemptions, signature replay, an unchecked underflow, an arbitrary external call, an unauthenticated delegatecall, a spot-price oracle and an upgrade that drops an access check) and seven vulnerable Uniswap v4 hooks. It checks that each reproduces from a fresh account, that replays are deterministic across forks, that privileged accounts and harmless bundles never confirm, that version 1 bundle hashes never move, and that queued upgrades, undeployed code and HyperCore reads replay as described above. These contracts exist only for testing. Never deploy them.
+The suite seeds ten deliberately vulnerable contracts covering common bug classes (a re-runnable initializer, an unprotected setter, reentrancy, unbacked redemptions, signature replay, an unchecked underflow, an arbitrary external call, an unauthenticated delegatecall, a spot-price oracle and an upgrade that drops an access check) and seven vulnerable Uniswap v4 hooks. It replays the bundles in `examples/` as [Try it on a local chain](#try-it-on-a-local-chain) runs them, and checks that each seeded bug reproduces from a fresh account, that replays are deterministic across forks, that privileged accounts and harmless bundles never confirm, that version 1 bundle hashes never move, and that queued upgrades, undeployed code and HyperCore reads replay as described above. These contracts exist only for testing. Never deploy them outside a local test chain.
 
 ## Related
 

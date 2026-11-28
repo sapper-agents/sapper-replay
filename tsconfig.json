@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "test", "scripts", "fixtures/*.ts"]
+  "include": ["src", "test", "scripts", "examples", "fixtures/*.ts"]
 }

@@ -1,0 +1,34 @@
+[
+  {
+    "id": "fees-to-owner",
+    "description": "Fees are paid only to the owner",
+    "lhs": {
+      "call": {
+        "target": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+        "fn": "feeRecipient() view returns (address)",
+        "args": []
+      }
+    },
+    "op": "==",
+    "rhs": {
+      "const": "1390849295786071768276380950238675083608645509734"
+    },
+    "severity": "High"
+  },
+  {
+    "id": "owner-fixed",
+    "description": "The owner never changes",
+    "lhs": {
+      "call": {
+        "target": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+        "fn": "owner() view returns (address)",
+        "args": []
+      }
+    },
+    "op": "==",
+    "rhs": {
+      "const": "1390849295786071768276380950238675083608645509734"
+    },
+    "severity": "Critical"
+  }
+]

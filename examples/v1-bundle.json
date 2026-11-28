@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "chainId": 31337,
+  "target": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+  "forkBlock": 2,
+  "attacker": "0x8dc7717991e9f66c6e842476968033b226e4574c",
+  "calls": [
+    {
+      "to": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "data": "0xe74b981b0000000000000000000000008dc7717991e9f66c6e842476968033b226e4574c",
+      "value": "0"
+    },
+    {
+      "to": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+      "data": "0x476343ee",
+      "value": "0"
+    }
+  ],
+  "claim": {
+    "kind": "invariant",
+    "invariantId": "fees-to-owner"
+  }
+}
