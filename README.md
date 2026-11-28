@@ -232,7 +232,16 @@ Version 2 adds one phase that runs before the attacker's calls, always from an a
 
 A bundle with neither phase must say `"version": 1`, so an engine that predates version 2 refuses the bundle instead of silently skipping the phase.
 
-Version 2 accepts one spelling of each bundle, so the same replay cannot be resubmitted under another bundle hash: hex in lowercase, values without leading zeros, and no `data` on a `create` call, which sends its creation code alone.
+Version 2 accepts one spelling of each replay, so the same replay cannot be resubmitted under another bundle hash. The hash covers the bundle's canonical JSON, so key order and whitespace never matter, and these forms hash the same as their plain spelling:
+
+- addresses in any case, checksummed or not, and `predecessor` and `salt` in any case;
+- a call without `value`, which is `"0"`, and a call without `data`, which is `"0x"`;
+- `"data": "0x"` on a `create` call, which is the same as leaving `data` out;
+- a whole JSON number written as `5.0` or `5e0`, which JSON reads as `5`.
+
+Everything else is refused: hex data, creation code or payloads with uppercase letters, a value with leading zeros (`"007"`, `"00"`), a `create` call with non-empty `data` (append constructor arguments to the creation code instead), and any key the format does not define, at the top level or in `claim`, a call, a deploy call or `setup`.
+
+Version 1 keeps the forms its hashes were computed from, for compatibility: hex in either case, values with leading zeros and `data` beside creation code (which the replay never sends) are hashed as written, and keys version 1 does not define are dropped before hashing, as `v0.1.0` dropped them.
 
 ## Measurement and result hash
 

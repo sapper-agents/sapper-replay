@@ -70,3 +70,27 @@ test("a chain id is a positive integer", () => {
   for (const chainId of [0, -1, 1.5]) expect(bundle.safeParse({ ...plain, chainId }).success).toBe(false);
   expect(bundle.safeParse({ ...plain, chainId: 1 }).success).toBe(true);
 });
+
+test("version 2 refuses keys the format does not define; version 1 drops them", () => {
+  const word = `0x${"00".repeat(32)}`;
+  const deployed = { ...plain, version: 2, deployer: D, deploy: [{ create: "0x60" }] };
+  const queued = { ...plain, version: 2, setup: { timelock: D, targets: [A], values: ["0"], payloads: ["0x"], predecessor: word, salt: word } };
+  const issues = (b: unknown) => bundle.safeParse(b).error?.issues.map((i) => `${i.path.join(".")} ${i.message}`);
+  expect(issues({ ...deployed, note: "x" })).toEqual([' Unrecognized key: "note"']);
+  expect(issues({ ...deployed, claim: { ...plain.claim, note: "x" } })).toEqual(['claim Unrecognized key: "note"']);
+  expect(issues({ ...deployed, calls: [{ to: A, gas: "1" }] })).toEqual(['calls.0 Unrecognized key: "gas"']);
+  expect(issues({ ...deployed, deploy: [{ create: "0x60", gas: "1" }] })).toEqual(['deploy.0 Unrecognized key: "gas"']);
+  expect(issues({ ...queued, setup: { ...queued.setup, eta: 1 } })).toEqual(['setup Unrecognized key: "eta"']);
+
+  const loose = { ...plain, note: "x", claim: { ...plain.claim, note: "x" }, calls: [{ to: A, data: "0x1234", gas: "1" }] };
+  expect(issues(loose)).toBeUndefined();
+  expect(bundleHash(loose as unknown as Bundle)).toBe(bundleHash(plain as unknown as Bundle));
+});
+
+test("version 2 hashes address case, a missing value or data, and empty create data as the plain spelling", () => {
+  const v2 = { ...plain, version: 2, deployer: D, deploy: [{ create: "0x60", data: "0x", value: "0" }], calls: [{ to: A.toLowerCase(), data: "0x", value: "0" }] };
+  const h = (b: unknown) => bundleHash(b as Bundle);
+  expect(h({ ...v2, target: A.toUpperCase().replace("0X", "0x"), deployer: D.toUpperCase().replace("0X", "0x") })).toBe(h(v2));
+  expect(h({ ...v2, deploy: [{ create: "0x60" }], calls: [{ to: A }] })).toBe(h(v2));
+  expect(bundle.safeParse({ ...v2, calls: [{ to: A, data: "0X12" }] }).success).toBe(false);
+});
