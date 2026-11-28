@@ -22,7 +22,7 @@ flowchart LR
 | [`v0.1.0`](https://github.com/sapper-agents/sapper-replay/tree/v0.1.0) | Sapper on Robinhood Chain today | version 1 |
 | `main` (0.2.0) | the Elysium release of Sapper | versions 1 and 2 |
 
-A version 1 bundle has the same bundle hash in both, and the same rules have the same root. `v0.1.0` dropped stray `deployer`, `deploy` and `setup` keys from a version 1 bundle and keys the rules format does not define, read an operand with both `const` and `call` as the call, and hashed a constant with leading zeros as written; 0.2.0 refuses all of them. The result hash differs: from 0.2.0 every measurement also records the watched contract's balances and lists watched tokens and rules in a fixed order, and a balance claim counts only when the watched contract lost what the attacker gained. To check a result committed on Robinhood Chain today, replay with `v0.1.0`.
+A version 1 bundle has the same bundle hash in both, and a rules file both accept has the same root. `v0.1.0` dropped stray `deployer`, `deploy` and `setup` keys from a version 1 bundle, dropped keys the rules format does not define, read an operand with both `const` and `call` as the call, and hashed a constant with leading zeros as written. 0.2.0 refuses all of these. The result hash differs: from 0.2.0 every measurement also records the watched contract's balances and lists watched tokens and rules in a fixed order, and a balance claim counts only when the watched contract lost what the attacker gained. To check a result committed on Robinhood Chain today, replay with `v0.1.0`.
 
 ## Requirements
 
@@ -73,7 +73,7 @@ The replay runs on a local fork. It sends nothing to the live chain and needs no
 
 ## Try it on a local chain
 
-`examples/` holds two bundles to replay before a real finding arrives. `v1-bundle.json` takes the fees of a contract whose fee recipient anyone can set, and breaks a rule in `rules.json`. `v2-bundle.json` deploys a vault whose initializer runs twice, then takes its 5 ETH. Both run on a fresh local `anvil`:
+`examples/` holds two bundles to replay before a real finding arrives. `v1-bundle.json` takes the fees of a contract whose fee recipient anyone can set, and breaks a rule in `rules.json`. `v2-bundle.json` deploys a vault whose initializer anyone can run again, then takes its 5 ETH. Both run on a fresh local `anvil`:
 
 ```sh
 anvil                       # in a second terminal
@@ -134,7 +134,7 @@ A prices file gives each asset's dollar price and decimals, keyed by `eth` or a 
 - A bundle the schema refuses prints one line on stdout, `{"confirmed":false,"passes":false,"reason":"…"}`, and exits `2` before any fork starts. That covers a malformed field, a version 2 form that is not canonical, a deployer that is the attacker and more than 24 calls. `hash` refuses such a bundle the same way.
 - Every other bundle is replayed, and the full result gives the reason it did not confirm, such as a reserved address, a privileged attacker, an attacker that is not fresh or a target without code. Its `resultHash` is the value Checkers vote on.
 - Exit code `1` is for what the operator supplies: command line arguments, the rules, `--tokens` and prices files, the RPC, `anvil` and the deadline. The error is one line on stderr. `root` exits `1` for a rules file it refuses.
-- These codes belong to the command line of 0.2.0. `v0.1.0` exits by `confirmed` rather than `passes` and prints a stack trace for any failure, as [A finding on Robinhood Chain today](#a-finding-on-robinhood-chain-today) describes. In the library, `bundle.parse` throws for a bundle the schema refuses, and `replay` returns a measurement for every other refusal.
+- These codes belong to the command line of 0.2.0. `v0.1.0` sets its exit code from `confirmed` and prints a stack trace for any failure, as [A finding on Robinhood Chain today](#a-finding-on-robinhood-chain-today) describes. In the library, `bundle.parse` throws for a bundle the schema refuses, and `replay` returns a measurement for every other refusal.
 
 ## Rules
 
@@ -164,7 +164,7 @@ A rules file is a JSON array of rules, each a property the contract must keep. A
 An operand is exactly one of these:
 
 - `{ "call": { "target": "0x…", "fn": "…", "args": [] } }` reads a view function. `fn` is a function signature that returns exactly one value, and `args` holds one string per input, each valid for its type (`true` or `false` for a `bool`). A call that reverts counts as a broken rule.
-- `{ "const": "12000000000000000000" }` is a constant: a decimal integer in a string, negative when it is compared with a signed return. It has no leading zeros, so `"012"` and `"-0"` are refused rather than hashed as rules of their own.
+- `{ "const": "12000000000000000000" }` is a constant: a decimal integer in a string, negative when it is compared with a signed return. It has no leading zeros: `"012"` and `"-0"` are refused, so one rule cannot have two roots.
 - `{ "probe": { … } }` measures a Uniswap v4 pool, as the next section describes.
 
 Every comparison is between integers. A `bool` return is `1` for true and `0` for false, and an `address` return is the address as a number, so a rule that pins an owner compares the call with the owner's address written in decimal. A rule or operand with a key not shown here, or an operand with more than one of `call`, `const` and `probe`, is refused.
@@ -219,7 +219,7 @@ Before the bundle runs, the engine places the probe at `0x5a99e70000000000000000
 
 - `chainId` is the chain the target lives on. It is part of the bundle hash, so a finding claimed for one chain cannot be replayed against another.
 - `target` must have code at `forkBlock`, or, in version 2, once the deploy calls or the queued operation have run. A contract the attacker creates is never the target.
-- `attacker` must have no transactions, no code and none of the watched assets (ETH, each watched token and the claimed one) at `forkBlock`, and still have no code when its calls start. A chain accepts transactions only from accounts without code (EIP-3607), and nobody holds the key to an address a contract was created at, so the bundle is refused when anything that ran before the attacker's calls, such as a deploy call or the queued operation, created a contract at the attacker's address, even one that destroyed itself in the same transaction. It must not be the target's owner, pending owner, admin or default admin, its ERC-1967 proxy admin, or the owner of that admin.
+- `attacker` must have no transactions, no code and none of the watched assets (ETH, each watched token and the claimed one) at `forkBlock`, and still have no code when its calls start. A chain accepts transactions only from accounts without code (EIP-3607), and nobody holds the key to an address a contract was created at, so the bundle does not confirm when anything that ran before the attacker's calls, such as a deploy call or the queued operation, created a contract at the attacker's address, even one that destroyed itself in the same transaction. It must not be the target's owner, pending owner, admin or default admin, its ERC-1967 proxy admin, or the owner of that admin.
 - The attacker starts with 1,000 ETH for gas and value, and nothing else. Every other asset has to be obtained inside the bundle.
 - Each call is one transaction, and call `i` is sent with nonce `i`. At most 24 calls. A call the node refuses to send, such as one whose value exceeds the attacker's balance or whose initcode is over the size limit, is recorded as `rejected`, the calls after it are not sent, and the bundle does not confirm.
 - `claim` is either a declared rule that held before the bundle and fails after it, or `{ "kind": "balance", "token": "eth" | "0x…" }`. From 0.2.0 a balance claim confirms when the attacker ends with more of the asset, the watched contract ends with less of it (or the asset is the watched contract's own token), and no other asset the attacker holds fell.
@@ -288,7 +288,7 @@ Version 2 accepts one spelling of each replay, so the same replay cannot be resu
 - `"data": "0x"` on a `create` call, which is the same as leaving `data` out;
 - a whole JSON number written as `5.0` or `5e0`, which JSON reads as `5`.
 
-Everything else is refused: hex data, creation code or payloads with uppercase letters, a value with leading zeros (`"007"`, `"00"`), a `create` call with non-empty `data` (append constructor arguments to the creation code instead), and any key the format does not define, at the top level or in `claim`, a call, a deploy call or `setup`.
+These forms are refused: hex data, creation code or payloads with uppercase letters, a value with leading zeros (`"007"`, `"00"`), a `create` call with non-empty `data` (append constructor arguments to the creation code instead), and any key the format does not define, at the top level or in `claim`, a call, a deploy call or `setup`.
 
 Version 1 keeps the forms its hashes were computed from, for compatibility: hex in either case, values with leading zeros and `data` beside creation code (which the replay never sends) are hashed as written, and keys version 1 does not define are dropped before hashing, as `v0.1.0` dropped them.
 
