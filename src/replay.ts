@@ -256,6 +256,9 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
   const touched = new Set<string>();
   if (HYPERCORE_CHAINS.has(fork.chainId)) {
     for (const tx of await minedSince(fork, pinned)) for (const a of await touchedByTx(fork, tx)) touched.add(a);
+    // Traced: every mined transaction, and each rule read on the state after the bundle. Not traced yet: the rule
+    // reads before the bundle, the balance reads of the attacker and the target, and the privilege and freshness
+    // reads, so HyperCore reached only through one of those goes unflagged.
     for (const read of rules.flatMap((r) => [operandCall(r.lhs), operandCall(r.rhs)])) {
       if (read) for (const a of await touchedByCall(fork, read)) touched.add(a);
     }
