@@ -14,9 +14,9 @@ export const KEYS = [
 
 export const CHAIN_ID = 4663;
 
-export async function startChain(port?: number, chainId = CHAIN_ID) {
+export async function startChain(port?: number, chainId = CHAIN_ID, args: string[] = []) {
   const p = port ?? 20000 + Math.floor(Math.random() * 20000);
-  const proc = Bun.spawn(["anvil", "--port", String(p), "--chain-id", String(chainId), "--silent", "--host", "127.0.0.1"], { stdout: "ignore", stderr: "ignore" });
+  const proc = Bun.spawn(["anvil", "--port", String(p), "--chain-id", String(chainId), "--silent", "--host", "127.0.0.1", ...args], { stdout: "ignore", stderr: "ignore" });
   const url = `http://127.0.0.1:${p}`;
   for (let i = 0; i < 100; i++) {
     try {

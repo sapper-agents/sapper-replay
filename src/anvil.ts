@@ -14,9 +14,9 @@ export type Fork = {
   stop: () => Promise<void>;
 };
 
-// Block gas limits that differ from anvil's default. HyperEVM's large blocks allow 30M gas; a fork with anvil's
-// default would accept transactions the chain refuses.
-export const FORK_GAS_LIMITS: Record<number, number> = { 999: 30_000_000 };
+// Block gas limits a fork must not take from its pinned block. HyperEVM and its testnet alternate small blocks with
+// large 30M-gas ones; a fork pinned at a small block would refuse transactions the chain accepts.
+export const FORK_GAS_LIMITS: Record<number, number> = { 998: 30_000_000, 999: 30_000_000 };
 
 async function freePort() {
   const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });

@@ -243,7 +243,7 @@ Gas price and base fee are zero on the fork. Right after forking, the engine min
 
 ## HyperCore and `evm_only` (0.2.0)
 
-On HyperEVM (chain 999), its testnet (998) and Elysium (99901), contracts can reach HyperCore through the read precompiles from `0x…0800` to `0x…08ff`, the CoreWriter at `0x3333…3333` and the system address `0x2222…2222`. A fork cannot copy HyperCore, so on those chains the engine traces every transaction and rule read, and lists any of those addresses it reached in `hypercore`. Such a replay can confirm on EVM state, but `passes` is false: Checkers vote it down, and the owner receives it as an advisory tagged `evm_only`. Forks of HyperEVM use its 30M block gas limit.
+On HyperEVM (chain 999), its testnet (998) and Elysium (99901), contracts can reach HyperCore through the read precompiles from `0x…0800` to `0x…08ff`, the CoreWriter at `0x3333…3333` and the system address `0x2222…2222`. A fork cannot copy HyperCore, so on those chains the engine traces every transaction and rule read, and lists any of those addresses it reached in `hypercore`. Such a replay can confirm on EVM state, but `passes` is false: Checkers vote it down, and the owner receives it as an advisory tagged `evm_only`. Forks of HyperEVM and of its testnet use their 30M large-block gas limit.
 
 ## Use as a library
 
