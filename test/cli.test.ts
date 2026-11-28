@@ -30,11 +30,50 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+const spawnCli = (args: string[], env: Record<string, string> = {}) =>
+  Bun.spawn(["bun", new URL("../src/cli.ts", import.meta.url).pathname, ...args], { env: { PATH: process.env.PATH ?? "", ...env }, stdout: "pipe", stderr: "pipe" });
+
 const cli = async (args: string[], env: Record<string, string> = {}) => {
-  const proc = Bun.spawn(["bun", new URL("../src/cli.ts", import.meta.url).pathname, ...args], { env: { PATH: process.env.PATH ?? "", ...env }, stdout: "pipe", stderr: "pipe" });
+  const proc = spawnCli(args, env);
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { out, err, code };
 };
+
+// An upstream that never answers a request about the attacker: the fork starts, and the replay hangs on its first
+// read.
+function hangingUpstream() {
+  let hung = false;
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const body = await req.text();
+      if (body.toLowerCase().includes(b.attacker.slice(2))) {
+        hung = true;
+        await new Promise(() => {});
+      }
+      return fetch(chain.url, { method: "POST", headers: { "content-type": "application/json" }, body });
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}`, hung: () => hung, stop: () => server.stop(true) };
+}
+
+const children = async (pid: number) => (await Bun.$`pgrep -P ${pid}`.nothrow().text()).trim().split("\n").filter(Boolean).map(Number);
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+async function until(check: () => boolean | Promise<boolean>, ms = 20_000) {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > end) throw new Error("timed out waiting");
+    await Bun.sleep(50);
+  }
+}
 
 test("hash and root print what goes on chain", async () => {
   expect((await cli(["hash", "--bundle", join(dir, "bundle.json")])).out.trim()).toBe(bundleHash(b));
@@ -101,4 +140,20 @@ test("a call the node rejects is measured and exits 2", async () => {
   const { out, code } = await cli(["replay", "--bundle", path], { RPC_URL: chain.url });
   expect(code).toBe(2);
   expect(JSON.parse(out).measurement.txs).toEqual([{ status: "rejected", gasUsed: "0", created: null }]);
+}, 60_000);
+
+test("--deadline stops a replay that hangs, and its fork, and exits 1", async () => {
+  const upstream = hangingUpstream();
+  try {
+    const proc = spawnCli(["replay", "--bundle", join(dir, "bundle.json"), "--rpc", upstream.url, "--deadline", "3"]);
+    let anvils: number[] = [];
+    await until(async () => (anvils = await children(proc.pid)).length > 0);
+    const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+    expect(upstream.hung()).toBe(true);
+    expect(code).toBe(1);
+    expect(err.trim()).toBe("the replay did not finish within 3 s");
+    await until(() => anvils.every((pid) => !alive(pid)), 3_000);
+  } finally {
+    upstream.stop();
+  }
 }, 60_000);

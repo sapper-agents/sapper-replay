@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { fork } from "../src/anvil";
+import { createPublicClient, http } from "viem";
+import { fork, mined, ready } from "../src/anvil";
 import { startChain } from "./chain";
 
 test("forks of HyperEVM and its testnet take the large-block gas limit, not the pinned block's", async () => {
@@ -19,3 +20,26 @@ test("forks of HyperEVM and its testnet take the large-block gas limit, not the 
     }
   }
 }, 60_000);
+
+test("a receipt read that fails is thrown with its cause, not polled until the deadline", async () => {
+  const pub = createPublicClient({ transport: http("http://127.0.0.1:9", { retryCount: 0 }) });
+  const started = Date.now();
+  const err = await mined({ pub }, `0x${"11".repeat(32)}`, 60_000).catch((e: Error) => e);
+  expect(Date.now() - started).toBeLessThan(5_000);
+  expect((err as Error).message).toBe(`reading the receipt of 0x${"11".repeat(32)} failed`);
+  expect((err as Error).cause).toBeDefined();
+});
+
+test("waiting for anvil gives up on time even when its port never answers", async () => {
+  const silent = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  const proc = Bun.spawn(["sleep", "30"]);
+  const started = Date.now();
+  try {
+    await expect(ready(`http://127.0.0.1:${silent.port}`, proc, 1_500)).rejects.toThrow("anvil did not start in time");
+    expect(Date.now() - started).toBeLessThan(4_000);
+  } finally {
+    silent.stop(true);
+    proc.kill();
+    await proc.exited;
+  }
+});

@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { createPublicClient, createTestClient, http, type Hex, type PublicClient, type TestClient, type TransactionReceipt } from "viem";
+import { createPublicClient, createTestClient, http, TransactionReceiptNotFoundError, type Hex, type PublicClient, type TestClient, type TransactionReceipt } from "viem";
 
 export type Fork = {
   url: string;
@@ -18,6 +18,11 @@ export type Fork = {
 // large 30M-gas ones; a fork pinned at a small block would refuse transactions the chain accepts.
 export const FORK_GAS_LIMITS: Record<number, number> = { 998: 30_000_000, 999: 30_000_000 };
 
+// How long anvil waits on each request to the upstream archive node, and how many times it retries one that timed
+// out. A request that still fails reaches the replay as an error, and the replay stops instead of measuring it.
+export const UPSTREAM_TIMEOUT_MS = 30_000;
+export const UPSTREAM_RETRIES = 3;
+
 async function freePort() {
   const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const port = server.port;
@@ -25,12 +30,13 @@ async function freePort() {
   return port;
 }
 
-async function ready(url: string, proc: Bun.Subprocess, timeoutMs: number) {
+export async function ready(url: string, proc: Bun.Subprocess, timeoutMs: number) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (proc.exitCode !== null) throw new Error(`anvil exited with ${proc.exitCode}`);
+    if (proc.exitCode !== null || proc.signalCode !== null) throw new Error(`anvil exited with ${proc.exitCode ?? proc.signalCode}`);
     try {
-      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }) });
+      const signal = AbortSignal.timeout(Math.max(1, Math.min(1_000, deadline - Date.now())));
+      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }), signal });
       if (res.ok) return;
     } catch {}
     await Bun.sleep(100);
@@ -38,15 +44,17 @@ async function ready(url: string, proc: Bun.Subprocess, timeoutMs: number) {
   throw new Error("anvil did not start in time");
 }
 
-type ForkOpts = { upstream: string; block: number; chainId: number; timeoutMs?: number };
+// `signal` stops the fork whenever it fires, during startup or after: anvil is killed and startup stops retrying.
+type ForkOpts = { upstream: string; block: number; chainId: number; timeoutMs?: number; signal?: AbortSignal };
 
 // Startup fetches the pinned block from the upstream; public archive endpoints drop the odd request.
 async function start(opts: ForkOpts, attempts = 3) {
   for (let i = 1; ; i++) {
+    opts.signal?.throwIfAborted();
     try {
       return await launch(opts);
     } catch (err) {
-      if (i >= attempts) throw err;
+      if (i >= attempts || opts.signal?.aborted) throw err;
       await Bun.sleep(1000 * i);
     }
   }
@@ -69,11 +77,17 @@ async function launch(opts: ForkOpts) {
       "--disable-min-priority-fee",
       ...(gasLimit ? ["--gas-limit", String(gasLimit)] : []),
       "--no-storage-caching",
+      "--timeout", String(UPSTREAM_TIMEOUT_MS),
+      "--retries", String(UPSTREAM_RETRIES),
       "--silent",
     ],
     // anvil gets nothing from the caller's environment, which may hold keys.
     { stdout: "ignore", stderr: "pipe", env: { PATH: process.env.PATH ?? "", HOME: tmpdir() } },
   );
+  const kill = () => proc.kill();
+  opts.signal?.addEventListener("abort", kill, { once: true });
+  void proc.exited.then(() => opts.signal?.removeEventListener("abort", kill));
+  if (opts.signal?.aborted) kill();
   const url = `http://127.0.0.1:${port}`;
   try {
     await ready(url, proc, opts.timeoutMs ?? 30_000);
@@ -95,7 +109,8 @@ async function assertUpstreamChain(upstream: string, chainId: number) {
 export async function fork(opts: ForkOpts): Promise<Fork> {
   await assertUpstreamChain(opts.upstream, opts.chainId);
   const { proc, url } = await start(opts);
-  const transport = http(url, { timeout: 60_000 });
+  // anvil retries the upstream itself; a client retry would only resend a request whose failure must surface.
+  const transport = http(url, { timeout: 60_000, retryCount: 0 });
   const chain = { id: opts.chainId, name: "fork", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [url] } } } as const;
   const pub = createPublicClient({ chain, transport, pollingInterval: 50 }) as PublicClient;
   const test = createTestClient({ chain, mode: "anvil", transport });
@@ -119,7 +134,10 @@ export async function fork(opts: ForkOpts): Promise<Fork> {
 export async function mined(fork: Pick<Fork, "pub">, hash: Hex, timeoutMs = 600_000): Promise<TransactionReceipt> {
   const deadline = Date.now() + timeoutMs;
   while (true) {
-    const receipt = await fork.pub.getTransactionReceipt({ hash }).catch(() => null);
+    const receipt = await fork.pub.getTransactionReceipt({ hash }).catch((err) => {
+      if (err instanceof TransactionReceiptNotFoundError) return null;
+      throw new Error(`reading the receipt of ${hash} failed`, { cause: err });
+    });
     if (receipt) return receipt;
     if (Date.now() > deadline) throw new Error(`transaction ${hash} was not mined within ${timeoutMs / 1000} s`);
     await Bun.sleep(50);

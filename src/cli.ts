@@ -9,12 +9,14 @@ import { passes, replay, resultHash, watchedAssets } from "./replay";
 import { commitmentOf, voteCommitmentOf } from "./commitment";
 import { ballot, rate, rootCause, SEVERITIES, type Prices, type Severity } from "./rubric";
 
+const DEADLINE_S = 900;
+
 const usage = `sapper-replay: replay a Sapper reproduction bundle on a fork and print the measured result.
 
 Usage
   sapper-replay replay --bundle bundle.json [--rules rules.json] [--rpc <archive rpc url>] [--tokens 0x..,0x..]
                        [--prices prices.json] [--rated <Critical|High|Medium|Low>] [--duplicate]
-                       [--finding 0x.. --checker 0x.. --salt 0x..]
+                       [--finding 0x.. --checker 0x.. --salt 0x..] [--deadline <seconds>]
   sapper-replay hash --bundle bundle.json
   sapper-replay root --rules rules.json
 
@@ -23,7 +25,8 @@ Without --rpc it reads RPC_URL_<chainId> (RPC_URL_8453 for Base, for example), t
 
 --prices rates the finding with the public rubric. --rated adds the dispute ballot for a finding rated at that
 severity, and --duplicate marks its root cause as already found. --finding, --checker and --salt add the
-commitments SapperCheckerNet expects.
+commitments SapperCheckerNet expects. --deadline stops the replay and its fork after that many seconds
+(${DEADLINE_S} by default).
 
 Exit codes: 0 the finding reproduces, 2 it does not, 1 the replay could not run (fix the cause and run it again).`;
 
@@ -50,6 +53,7 @@ const options = {
     finding: { type: "string" },
     checker: { type: "string" },
     salt: { type: "string" },
+    deadline: { type: "string" },
     help: { type: "boolean", short: "h" },
 } as const;
 
@@ -107,6 +111,7 @@ if (signing.some((v) => v !== undefined) && !signing.every((v) => v !== undefine
 if (values.finding !== undefined && !BYTES32.test(values.finding)) fail("--finding must be 32 bytes of hex");
 if (values.salt !== undefined && !BYTES32.test(values.salt)) fail("--salt must be 32 bytes of hex");
 if (values.checker !== undefined && !isAddress(values.checker, { strict: false })) fail("--checker must be an address");
+const deadline = values.deadline === undefined ? DEADLINE_S : /^[1-9]\d{0,4}$/.test(values.deadline) ? Number(values.deadline) : fail("--deadline is a whole number of seconds, at most 99999");
 
 const b = await readBundle(values.bundle);
 const rules = await readRules(values.rules);
@@ -119,9 +124,19 @@ try {
 }
 const rpc = values.rpc ?? process.env[`RPC_URL_${b.chainId}`] ?? process.env.RPC_URL ?? fail(`no RPC for chain ${b.chainId}: pass --rpc or set RPC_URL_${b.chainId}`);
 
+const abort = new AbortController();
 let lab: Fork | undefined;
+// Stops the fork, however far the replay got, and exits. Once the signal fires, the replay's own failure is not
+// reported: this exit code is the outcome.
+async function stop(code: number, message?: string): Promise<never> {
+  abort.abort();
+  if (message) console.error(message);
+  await lab?.stop();
+  process.exit(code);
+}
+const timer = setTimeout(() => void stop(1, `the replay did not finish within ${deadline} s`), deadline * 1000);
 try {
-  lab = await fork({ upstream: rpc, block: b.forkBlock, chainId: b.chainId });
+  lab = await fork({ upstream: rpc, block: b.forkBlock, chainId: b.chainId, signal: abort.signal });
   const m = await replay(lab, b, rules, tokens);
   const hash = resultHash(m);
   const passed = passes(m);
@@ -149,8 +164,11 @@ try {
   );
   process.exitCode = passed ? 0 : 2;
 } catch (err) {
-  console.error(oneLine(err));
-  process.exitCode = 1;
+  if (!abort.signal.aborted) {
+    console.error(oneLine(err));
+    process.exitCode = 1;
+  }
 } finally {
+  clearTimeout(timer);
   await lab?.stop();
 }
