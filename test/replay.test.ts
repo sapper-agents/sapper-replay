@@ -146,6 +146,7 @@ describe("code that is not deployed yet", () => {
     const used = privateKeyToAccount(KEYS[0]).address.toLowerCase() as Address;
     const m = await replayOnFork(await undeployed(fresh(), used));
     expect(m.confirmed).toBe(false);
-    expect(m.reason).toBe("deployer account is not fresh at the pinned block");
+    const nonce = await chain.pub.getTransactionCount({ address: used, blockNumber: BigInt(block) });
+    expect(m.reason).toBe(`deployer account is not fresh at the pinned block: its nonce is ${nonce}`);
   }, 30_000);
 });

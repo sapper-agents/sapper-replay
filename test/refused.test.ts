@@ -17,7 +17,7 @@ let block: number;
 beforeAll(async () => {
   chain = await startChain();
   target = (await deploy(chain, "Vulnerable.sol", "OpenSetter")).address;
-  await chain.wallet(0).sendTransaction({ to: target, value: parseEther("3") });
+  await chain.pub.waitForTransactionReceipt({ hash: await chain.wallet(0).sendTransaction({ to: target, value: parseEther("3") }) });
   block = Number(await chain.pub.getBlockNumber());
 }, 30_000);
 afterAll(() => chain?.stop());
@@ -140,18 +140,23 @@ test("a call the node rejects ends the bundle and is measured the same on every 
   expect(deploy.reason).toBe("deploy call 0 was rejected before it ran");
 }, 60_000);
 
-test("an attacker holding ETH or a watched token at the pinned block is not fresh", async () => {
+test("an attacker with a nonce, code, ETH or a watched token at the pinned block is not fresh, and the reason names which", async () => {
   const funded = privateKeyToAccount(KEYS[5]).address.toLowerCase() as Address;
   expect(await chain.pub.getTransactionCount({ address: funded })).toBe(0);
   const rich = await run(plain(funded));
-  expect(rich).toMatchObject({ attackerFresh: false, confirmed: false, reason: "attacker account is not fresh at the pinned block" });
+  expect(rich).toMatchObject({ attackerFresh: false, confirmed: false, reason: "attacker account is not fresh at the pinned block: it holds ETH" });
 
   const token = await deploy(chain, "Token.sol", "Token");
   const holder = fresh();
   const receipt = await send(chain, 0, token.address, token.abi, "mint", [holder, 1n]);
   const b = { ...plain(holder), forkBlock: Number(receipt.blockNumber) };
-  expect((await run(b, [], [token.address])).attackerFresh).toBe(false);
+  expect(await run(b, [], [token.address])).toMatchObject({ attackerFresh: false, reason: `attacker account is not fresh at the pinned block: it holds ${token.address}` });
   expect((await run(b)).attackerFresh).toBe(true);
+
+  const owner = privateKeyToAccount(KEYS[0]).address.toLowerCase() as Address;
+  const nonce = await chain.pub.getTransactionCount({ address: owner, blockNumber: BigInt(block) });
+  expect((await run(plain(owner))).reason).toBe(`attacker account is not fresh at the pinned block: its nonce is ${nonce}; it holds ETH`);
+  expect((await run(plain(target))).reason).toBe("attacker account is not fresh at the pinned block: its nonce is 1; it has code; it holds ETH");
 }, 60_000);
 
 // A chain refuses transactions from an account with code, so a contract at the attacker's address when its calls

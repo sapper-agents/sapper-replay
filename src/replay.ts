@@ -182,6 +182,15 @@ export function canonicalRules(rules: Rule[]): Rule[] {
 
 export type DeployPlan = { deployer: Address; calls: Bundle["calls"] };
 
+// Why an account is not fresh at the pinned block, one clause per failed check; empty when it is fresh.
+function staleness(nonce: number, code: Hex | undefined, held: (readonly [string, string])[] = []) {
+  return [
+    ...(nonce > 0 ? [`its nonce is ${nonce}`] : []),
+    ...(code && code !== "0x" ? ["it has code"] : []),
+    ...held.filter(([, amount]) => amount !== "0").map(([token]) => `it holds ${token === "eth" ? "ETH" : token}`),
+  ];
+}
+
 // Runs the deploy calls of a version 2 bundle from its fresh deployer, funded with exactly the ETH those
 // calls send. Replay, the Breaker's session and the API's dry run all deploy through here, so the
 // deployed state is identical in each.
@@ -191,11 +200,12 @@ export async function deploy(fork: Fork, plan: DeployPlan) {
     fork.pub.getTransactionCount({ address: plan.deployer, blockNumber: pinned }),
     fork.pub.getCode({ address: plan.deployer, blockNumber: pinned }),
   ]);
-  const fresh = nonce === 0 && (!code || code === "0x");
-  if (!fresh) return { fresh, txs: [] as TxResult[], logs: [] as Log[] };
+  const stale = staleness(nonce, code);
+  const fresh = stale.length === 0;
+  if (!fresh) return { fresh, stale, txs: [] as TxResult[], logs: [] as Log[] };
   await fork.test.setBalance({ address: plan.deployer, value: plan.calls.reduce((sum, c) => sum + BigInt(c.value), 0n) });
   await pinClock(fork);
-  return { fresh, ...(await send(fork, plan.deployer, plan.calls)) };
+  return { fresh, stale, ...(await send(fork, plan.deployer, plan.calls)) };
 }
 
 // Replays a bundle on a fork that is still at its pinned block. The fork is consumed: callers
@@ -217,7 +227,8 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
     fork.pub.getCode({ address: attacker, blockNumber: pinned }),
     Promise.all(tokens.map((t) => balanceOf(fork, t, attacker, pinned))),
   ]);
-  const freshAtPin = nonce === 0 && (!code || code === "0x") && held.every((x) => x === "0");
+  const stale = staleness(nonce, code, tokens.map((t, i) => [t, held[i]!] as const));
+  const freshAtPin = stale.length === 0;
   const reserved = ([["attacker", b.attacker], ["deployer", b.deployer], ["setup executor", b.setup?.executor]] as const).find(([, a]) => a && isReserved(a));
   if (reserved) return { bundleHash: hash, attackerFresh: freshAtPin, privileged: false, txs: [], rules: [], balances: [], target: [], confirmed: false, reason: `${reserved[0]} is a reserved address` };
 
@@ -293,8 +304,8 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
   const ruleDeltas = rules.map((r, i) => ({ id: r.id, before: before[i]!, after: after[i]! }));
   let confirmed = false;
   let reason: string;
-  if (!attackerFresh) reason = freshAtPin ? "attacker account has had code since the pinned block" : "attacker account is not fresh at the pinned block";
-  else if (deployed && !deployed.fresh) reason = "deployer account is not fresh at the pinned block";
+  if (!attackerFresh) reason = freshAtPin ? "attacker account has had code since the pinned block" : `attacker account is not fresh at the pinned block: ${stale.join("; ")}`;
+  else if (deployed && !deployed.fresh) reason = `deployer account is not fresh at the pinned block: ${deployed.stale.join("; ")}`;
   else if (deployFailed) reason = `deploy call ${failedDeploy} ${deployed!.txs[failedDeploy]!.status === "rejected" ? "was rejected before it ran" : "reverted"}`;
   else if (targetMissing) reason = b.version === 1 ? "target has no code at the pinned block" : "target has no code before the attacker's calls";
   else if (privileged) reason = "attacker holds a privileged role on the target";
