@@ -242,7 +242,7 @@ The measurement records:
 - whether the claim is confirmed, and why;
 - `hypercore`, when the replay reached HyperCore.
 
-Gas price and base fee are zero on the fork. Right after forking, the engine mines one empty block one second after the pinned block and measures from there, and transactions follow at one-second intervals. The measurement is therefore identical on every machine, and the fork works on Arbitrum Orbit chains such as Robinhood Chain, whose headers carry no blob fields. The measurement lists rules in ascending order of their leaf hash, the value each contributes to the rules root, and assets as `eth` followed by token addresses in ascending order, so the result does not depend on how the rules file or `--tokens` orders them. The result hash is the keccak hash of the measurement's canonical JSON. Optional fields are left out when empty, so results without them hash as they did before the fields existed.
+Gas price and base fee are zero on the fork. Right after forking, the engine mines one empty block one second after the pinned block and measures from there, and transactions follow at one-second intervals. The measurement is therefore identical on every machine, and the fork works on Arbitrum Orbit chains such as Robinhood Chain, whose headers carry no blob fields. The measurement lists rules in ascending order of their leaf hash, the value each contributes to the rules root, and assets as `eth` followed by token addresses in ascending order, so the result does not depend on how the rules file or `--tokens` orders them. The result hash is the keccak hash of the measurement's canonical JSON. Fields that only some replays produce are absent from the others: `deploy` appears for a bundle with deploy calls, `setup` once a queued operation has run, `probes` when a rule measures through the probe, and `hypercore` when the replay reached HyperCore.
 
 ## HyperCore and `evm_only` (0.2.0)
 
@@ -250,10 +250,20 @@ On HyperEVM (chain 999), its testnet (998) and Elysium (99901), contracts can re
 
 ## Use as a library
 
-```ts
-import { bundle, fork, passes, replay, resultHash } from "@sapper-agents/replay";
+The engine runs on Bun. Install it from this repository:
 
-const b = bundle.parse(await Bun.file("bundle.json").json());
+```sh
+bun add github:sapper-agents/sapper-replay
+```
+
+```ts
+// bun replay.ts bundle.json rules.json [watched token ...]
+import { bundle, fork, passes, replay, resultHash, ruleSet } from "@sapper-agents/replay";
+
+const [bundlePath, rulesPath, ...watchTokens] = Bun.argv.slice(2);
+const b = bundle.parse(await Bun.file(bundlePath!).json());
+const rules = ruleSet.parse(await Bun.file(rulesPath!).json());
+
 const lab = await fork({ upstream: process.env.RPC_URL!, block: b.forkBlock, chainId: b.chainId });
 try {
   const measurement = await replay(lab, b, rules, watchTokens);
