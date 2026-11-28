@@ -166,8 +166,8 @@ describe("an attacker that has had code since the pinned block", () => {
   const json = (name: string) => Bun.file(new URL(`./bundles/${name}`, import.meta.url)).json();
   let local: Chain;
 
-  // The security researcher's chain: five transactions, then a Hive holding 20 ETH, a timelock anyone can execute
-  // and, at block 8, its proposer queueing Hive.spawn(), which creates a drone the Hive trusts.
+  // The chain the drone bundles in bundles/ pin: five transactions, then a Hive holding 20 ETH, a timelock anyone can
+  // execute and, at block 8, its proposer queueing Hive.spawn(), which creates a drone the Hive trusts.
   beforeAll(async () => {
     local = await startChain(undefined, 31337);
     const owner = privateKeyToAccount(KEYS[0]).address;

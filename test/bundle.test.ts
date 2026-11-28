@@ -4,9 +4,8 @@ import { bundle, bundleHash, type Bundle } from "../src/bundle";
 const A = "0x00000000000000000000000000000000000000AA", B = "0x00000000000000000000000000000000000000bB", D = "0x00000000000000000000000000000000000000dd";
 const plain = { version: 1, chainId: 4663, target: A, forkBlock: 10, attacker: B, calls: [{ to: A, data: "0x1234" }], claim: { kind: "invariant", invariantId: "a" } } as const;
 
-// Hashes computed with the version 1 schema before version 2 existed. Findings already claimed on chain carry
-// these, so they must never move.
-test("version 1 bundles hash as they did before version 2", () => {
+// Findings already claimed on chain carry these hashes, so they must never move.
+test("version 1 bundles keep their pinned hashes", () => {
   const cases: [unknown, string][] = [
     [plain, "0xc582e61b8cb57d1eb9147c5c3db091077349a497bc6f063b06ee76b546f8c83d"],
     [{ version: 1, chainId: 99901, target: A.toLowerCase(), forkBlock: 0, attacker: B, calls: [{ create: "0x6080", value: "5" }, { to: A }], claim: { kind: "balance", token: "eth" } }, "0xc5b4bcb8650e80aed5c9777c29f018a575f044d25a8ed68c62f0b37a79e7250d"],

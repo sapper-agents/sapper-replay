@@ -62,8 +62,8 @@ test("an upstream that fails mid-replay stops the replay instead of breaking a r
   }
 }, 120_000);
 
-// Computed with the engine before transport errors were told apart from reverts.
-test("the same bundle on a healthy upstream measures as before", async () => {
+// Telling transport errors from reverts must not change what a replay on a healthy upstream measures.
+test("the same bundle on a healthy upstream measures its pinned result", async () => {
   const m = await run();
   expect(m.confirmed).toBe(false);
   expect(m.reason).toBe("rule value-fixed still holds after the bundle");
