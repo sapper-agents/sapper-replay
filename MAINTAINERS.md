@@ -21,13 +21,13 @@ Synced from monorepo commit `a092cbe` (branch `release/train`, the Elysium relea
 | `test/`, `fixtures/` | `services/test/`, `services/fixtures/` | engine tests only |
 | `src/cli.ts`, `examples/` | none | exist only here |
 
-Imports are the only other difference: paths are local and nothing here imports private code. `integrations/operator/src/replay/` in the monorepo is a second standalone copy of the same engine; keep the three in step.
+Imports, comments and test names are the only other differences: paths are local, nothing here imports private code, and comments in `src/` name nothing that exists only in the monorepo. `integrations/operator/src/replay/` in the monorepo is a second standalone copy of the same engine; keep the three in step.
 
 Anything that changes a measurement changes result hashes, so it ships here and in the monorepo together, and Checkers update before the change goes live. Version 1 bundle hashes never change: `test/bundle.test.ts` pins them.
 
 ## Releasing
 
-Publishing to npm is done by the owner of the `@sapper-agents` scope:
+The owner of the `@sapper-agents` npm scope publishes each release:
 
 ```sh
 bun install --frozen-lockfile && bun run fixtures && bun run typecheck && bun test
