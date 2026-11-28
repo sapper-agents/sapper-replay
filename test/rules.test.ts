@@ -65,3 +65,22 @@ test("rule ids are unique within a rule set", () => {
   expect(ruleSet.safeParse([rule("aa"), rule("bb")]).success).toBe(true);
   expect(ruleSet.safeParse([rule("aa"), rule("bb"), rule("aa")]).error?.issues.map((i) => `${i.path.join(".")} ${i.message}`)).toEqual(["2.id aa is used by an earlier rule"]);
 });
+
+test("an operand is exactly one of const, call or probe, and nothing in a rule is dropped unread", async () => {
+  const file = (name: string) => Bun.file(new URL(`./bundles/${name}`, import.meta.url)).json();
+  const issues = (raw: unknown) => ruleSet.safeParse(raw).error?.issues.map((i) => `${i.path.join(".")} ${i.message}`);
+  expect(issues(await file("x-dual.json"))).toEqual(["0.rhs has `const` and `call`; an operand has exactly one of them"]);
+  expect(issues(await file("x-extra-keys.json"))).toEqual(['0.lhs Unrecognized key: "bogus"', '0 Unrecognized key: "zzz"']);
+
+  const T = "0x00000000000000000000000000000000000000aa";
+  const call = { target: T, fn: "x() view returns (uint256)", args: [] };
+  const probe = { kind: "uniswap-v4", measure: "withdrawable", manager: T, pool: { currency0: T, currency1: T, fee: 3000, tickSpacing: 60, hooks: T } };
+  const lhs = (o: unknown) => issues([{ ...rule("aa"), lhs: o }]);
+  expect(lhs({})).toEqual(["0.lhs has no `const`, `call` or `probe`; an operand has exactly one of them"]);
+  expect(lhs({ const: "1", probe })).toEqual(["0.lhs has `const` and `probe`; an operand has exactly one of them"]);
+  expect(lhs({ call: { ...call, note: "x" } })).toEqual(['0.lhs.call Unrecognized key: "note"']);
+  expect(lhs({ probe: { ...probe, note: "x" } })).toEqual(['0.lhs.probe Unrecognized key: "note"']);
+  expect(lhs({ probe: { ...probe, pool: { ...probe.pool, note: "x" } } })).toEqual(['0.lhs.probe.pool Unrecognized key: "note"']);
+  expect(lhs({ call })).toBeUndefined();
+  expect(lhs({ probe })).toBeUndefined();
+});

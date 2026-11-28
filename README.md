@@ -102,7 +102,7 @@ A prices file gives each asset's dollar price and decimals, keyed by `eth` or a 
 
 ## Rules
 
-A rule compares two operands. An operand is a view call or a constant.
+A rule compares two operands. An operand is exactly one of a view call (`call`) or a constant (`const`). A rule or operand that carries both, neither or any key not shown here is refused, so every rules file that parses means what it says.
 
 ```json
 {

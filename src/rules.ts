@@ -4,11 +4,24 @@ import { normalizeProbe, probeCall, probeOperand, type Probe } from "./probe";
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 
-const operand = z.union([
-  z.object({ call: z.object({ target: addr, fn: z.string().min(10), args: z.array(z.string()).default([]) }) }),
-  z.object({ const: z.string().regex(/^-?\d+$/) }),
-  probeOperand,
-]);
+// An operand is exactly one of a call, a constant or a probe, and carries nothing else. A key the schema dropped instead
+// of refusing would let two spellings of one rule hash to different leaves.
+const KINDS = ["const", "call", "probe"];
+const operand = z.union(
+  [
+    z.strictObject({ call: z.strictObject({ target: addr, fn: z.string().min(10), args: z.array(z.string()).default([]) }) }),
+    z.strictObject({ const: z.string().regex(/^-?\d+$/) }),
+    probeOperand,
+  ],
+  {
+    error: (iss) => {
+      const kinds = iss.input && typeof iss.input === "object" ? KINDS.filter((k) => k in (iss.input as object)) : [];
+      if (kinds.length === 1) return undefined;
+      const has = kinds.length ? `has ${kinds.map((k) => `\`${k}\``).join(" and ")}` : "has no `const`, `call` or `probe`";
+      return `${has}; an operand has exactly one of them`;
+    },
+  },
+);
 
 // A call operand that would fail to encode is refused here rather than read as a revert, which would break the rule.
 function checkCall(c: { fn: string; args: string[] }, path: (string | number)[], ctx: z.RefinementCtx) {
@@ -39,7 +52,7 @@ function coerces(input: AbiParameter, raw: string) {
 }
 
 export const rule = z
-  .object({
+  .strictObject({
     id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/),
     description: z.string().min(4).max(240),
     lhs: operand,

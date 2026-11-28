@@ -26,12 +26,12 @@ export type PoolKey = z.infer<typeof poolKey>;
 
 export const MEASURES = ["swap-shortfall", "withdrawable", "hook-excess", "swappable"] as const;
 
-export const probeOperand = z.object({
-  probe: z.object({
+export const probeOperand = z.strictObject({
+  probe: z.strictObject({
     kind: z.literal("uniswap-v4"),
     measure: z.enum(MEASURES),
     manager: addr,
-    pool: poolKey,
+    pool: z.strictObject(poolKey.shape),
     hookData: z.string().regex(/^0x([0-9a-fA-F]{2})*$/).default("0x"),
     quoter: addr.optional(),
     feeBps: z.number().int().min(0).max(10_000).optional(),
