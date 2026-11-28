@@ -7,7 +7,7 @@ import { applySetup, SETUP_ACCOUNT, timelockRoles } from "./timelock";
 import { PROBE, PROBE_OPERATOR, TEST_TOKEN } from "./probe";
 import { hasProbes, prepareProbes, type Seeded } from "./seed";
 
-export type TxResult = { status: "success" | "reverted"; gasUsed: string; created: string | null };
+export type TxResult = { status: "success" | "reverted" | "rejected"; gasUsed: string; created: string | null };
 export type Balance = { token: string; before: string; after: string };
 
 // `balances` are the attacker's, `target` the watched contract's holdings of the same assets.
@@ -91,20 +91,42 @@ async function balanceOf(fork: Fork, token: string, who: Address) {
   return ((await readView<bigint>(fork.pub, { address: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [who] })) ?? 0n).toString();
 }
 
+// The node refused to send the transaction (value above the sender's balance, initcode over the size limit, more gas
+// than a block holds), which follows from the bundle alone. Anything else is not a measurement.
+function isRejected(err: unknown) {
+  for (let e: unknown = err; e instanceof Error; e = e.cause) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "number") return code === -32003 || code === -32000;
+  }
+  return false;
+}
+
+// Sends the calls in order. A call the node rejects is recorded as such and ends the sequence, since every later
+// call would run with a different nonce.
 async function send(fork: Fork, from: Address, calls: Bundle["calls"]) {
   await fork.test.impersonateAccount({ address: from });
   const txs: TxResult[] = [];
   const logs: Log[] = [];
-  for (const c of calls) {
-    const hashTx = await fork.test.request({
-      method: "eth_sendTransaction" as never,
-      params: [{ from, to: c.to, data: c.create ?? c.data, value: `0x${BigInt(c.value).toString(16)}`, gas: "0x1c9c380", gasPrice: "0x0" }] as never,
-    }) as Hex;
-    const receipt = await mined(fork, hashTx, RECEIPT_MS);
-    txs.push({ status: receipt.status, gasUsed: receipt.gasUsed.toString(), created: receipt.contractAddress?.toLowerCase() ?? null });
-    logs.push(...receipt.logs);
+  try {
+    for (const c of calls) {
+      let hashTx: Hex;
+      try {
+        hashTx = (await fork.test.request({
+          method: "eth_sendTransaction" as never,
+          params: [{ from, to: c.to, data: c.create ?? c.data, value: `0x${BigInt(c.value).toString(16)}`, gas: "0x1c9c380", gasPrice: "0x0" }] as never,
+        })) as Hex;
+      } catch (err) {
+        if (!isRejected(err)) throw err;
+        txs.push({ status: "rejected", gasUsed: "0", created: null });
+        break;
+      }
+      const receipt = await mined(fork, hashTx, RECEIPT_MS);
+      txs.push({ status: receipt.status, gasUsed: receipt.gasUsed.toString(), created: receipt.contractAddress?.toLowerCase() ?? null });
+      logs.push(...receipt.logs);
+    }
+  } finally {
+    await fork.test.stopImpersonatingAccount({ address: from });
   }
-  await fork.test.stopImpersonatingAccount({ address: from });
   return { txs, logs };
 }
 
@@ -183,7 +205,8 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
   // Code under review that is not on chain yet is deployed first, so every "before" reading, including whether
   // the attacker holds a role, is taken from the deployed state.
   const deployed = b.deploy ? await deploy(fork, { deployer: b.deployer!, calls: b.deploy }) : null;
-  const deployFailed = deployed ? !deployed.fresh || deployed.txs.some((t) => t.status !== "success") : false;
+  const failedDeploy = deployed ? deployed.txs.findIndex((t) => t.status !== "success") : -1;
+  const deployFailed = deployed ? !deployed.fresh || failedDeploy >= 0 : false;
   let privileged = await controls(fork, b.target as Address, attacker);
   const named = deployed ? namesAttacker(attacker, [...b.deploy!.flatMap((c) => [c.create ?? "0x", c.data]), ...logHexes(deployed.logs)]) : false;
 
@@ -223,6 +246,7 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
 
   if (!deployed && !setup && !probing) await pinClock(fork);
   const txs = deployFailed ? [] : (await send(fork, attacker, b.calls)).txs;
+  const rejected = txs.findIndex((t) => t.status === "rejected");
 
   const after = await evaluate(fork.pub, rules);
   const touched = new Set<string>();
@@ -242,12 +266,13 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
   let reason: string;
   if (!attackerFresh) reason = "attacker account is not fresh at the pinned block";
   else if (deployed && !deployed.fresh) reason = "deployer account is not fresh at the pinned block";
-  else if (deployFailed) reason = `deploy call ${deployed!.txs.findIndex((t) => t.status !== "success")} reverted`;
+  else if (deployFailed) reason = `deploy call ${failedDeploy} ${deployed!.txs[failedDeploy]!.status === "rejected" ? "was rejected before it ran" : "reverted"}`;
   else if (targetMissing) reason = b.version === 1 ? "target has no code at the pinned block" : "target has no code before the attacker's calls";
   else if (privileged) reason = "attacker holds a privileged role on the target";
   else if (timelockRole) reason = "attacker holds a role on the timelock";
   else if (named) reason = "the deploy calls name the attacker or a contract it creates";
   else if (queuedNames) reason = "the queued operation names the attacker or a contract it creates";
+  else if (rejected >= 0) reason = `call ${rejected} was rejected before it ran`;
   else if (b.claim.kind === "invariant") {
     const id = b.claim.invariantId;
     const r = ruleDeltas.find((d) => d.id === id);

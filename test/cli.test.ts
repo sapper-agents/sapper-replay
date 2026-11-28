@@ -61,3 +61,11 @@ test("replay without an RPC says which variable to set", async () => {
   expect(code).toBe(1);
   expect(err).toContain(`RPC_URL_${CHAIN_ID}`);
 });
+
+test("a call the node rejects is measured and exits 2", async () => {
+  const path = join(dir, "too-much.json");
+  await Bun.write(path, JSON.stringify({ ...b, calls: [{ to: s.target, data: "0x", value: (2000n * 10n ** 18n).toString() }] }));
+  const { out, code } = await cli(["replay", "--bundle", path], { RPC_URL: chain.url });
+  expect(code).toBe(2);
+  expect(JSON.parse(out).measurement.txs).toEqual([{ status: "rejected", gasUsed: "0", created: null }]);
+}, 60_000);

@@ -39,3 +39,12 @@ test("version 2 carries a queued timelock operation instead of deploy calls", ()
   expect(refused({ ...v2, deployer: B.replace("bB", "ee"), deploy: [{ create: "0x60" }] })).toContain("not both");
   expect(refused({ ...v2, setup: { ...setup, values: ["0", "1"] } })).toContain("same length");
 });
+
+test("a value must fit in a uint256", () => {
+  const max = (2n ** 256n - 1n).toString();
+  expect(bundle.safeParse({ ...plain, calls: [{ to: A, value: max }] }).success).toBe(true);
+  expect(bundle.safeParse({ ...plain, calls: [{ to: A, value: (2n ** 256n).toString() }] }).error?.issues[0]?.message).toBe("must fit in a uint256");
+  const word = `0x${"00".repeat(32)}`;
+  const setup = { timelock: D, targets: [A], values: [(2n ** 256n).toString()], payloads: ["0x"], predecessor: word, salt: word };
+  expect(bundle.safeParse({ ...plain, version: 2, setup }).success).toBe(false);
+});

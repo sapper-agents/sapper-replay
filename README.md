@@ -166,7 +166,7 @@ Before the bundle runs, the engine places the probe at `0x5a99e70000000000000000
 - `target` must have code at `forkBlock`, or, in version 2, once the deploy calls or the queued operation have run. A contract the attacker creates is never the target.
 - `attacker` must have no transactions and no code at `forkBlock`. It must not be the target's owner, pending owner, admin or default admin, its ERC-1967 proxy admin, or the owner of that admin.
 - The attacker starts with 1,000 ETH for gas and value, and nothing else. Every other asset has to be obtained inside the bundle.
-- Each call is one transaction, and call `i` is sent with nonce `i`. At most 24 calls.
+- Each call is one transaction, and call `i` is sent with nonce `i`. At most 24 calls. A call the node refuses to send, such as one whose value exceeds the attacker's balance or whose initcode is over the size limit, is recorded as `rejected`, the calls after it are not sent, and the bundle does not confirm.
 - `claim` is either a declared rule that held before the bundle and fails after it, or `{ "kind": "balance", "token": "eth" | "0x…" }`. From 0.2.0 a balance claim confirms when the attacker ends with more of the asset, the watched contract ends with less of it (or the asset is the watched contract's own token), and no other asset the attacker holds fell.
 
 ### Version 2 (0.2.0)
@@ -232,7 +232,7 @@ The measurement records:
 
 - the attacker's freshness and privileges;
 - `deploy`, the deployer's transactions, or `setup`, the queued operation as executed (version 2 only);
-- each transaction's status, gas and created address;
+- each transaction's status (`success`, `reverted` or `rejected`), gas and created address;
 - every rule before and after the bundle;
 - `balances`, the attacker's ETH and each watched token, and `target`, the watched contract's holdings of the same assets;
 - `probes`, the pools seeded for probe operands, when a rule uses one;

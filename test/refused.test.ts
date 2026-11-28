@@ -5,7 +5,7 @@ import type { Bundle } from "../src/bundle";
 import type { Rule } from "../src/rules";
 import { fork } from "../src/anvil";
 import { PROBE, PROBE_OPERATOR, TEST_TOKEN } from "../src/probe";
-import { replay, type Measurement } from "../src/replay";
+import { replay, resultHash, type Measurement } from "../src/replay";
 import { SETUP_ACCOUNT } from "../src/timelock";
 import { artifact, CHAIN_ID, deploy, KEYS, send, startChain, type Chain } from "./chain";
 
@@ -122,4 +122,20 @@ test("a target with no code before the attacker's calls cannot confirm", async (
   const deployer = fresh();
   const v2 = await run({ ...plain(fresh()), version: 2, target: getContractAddress({ from: deployer, nonce: 1n }).toLowerCase() as Address, deployer, deploy: [{ create: encodeDeployData({ abi: selfMint.abi, bytecode: selfMint.bytecode.object }), data: "0x", value: "0" }] });
   expect(v2).toMatchObject({ confirmed: false, reason: "target has no code before the attacker's calls" });
+}, 60_000);
+
+test("a call the node rejects ends the bundle and is measured the same on every fork", async () => {
+  const attacker = fresh();
+  const tooMuch: Bundle = { ...plain(attacker), calls: [{ to: target, data: "0x", value: "1" }, { to: target, data: "0x", value: parseEther("2000").toString() }, { to: target, data: "0x", value: "0" }] };
+  const [x, y] = [await run(tooMuch), await run(tooMuch)];
+  expect(x.txs.map((t) => t.status)).toEqual(["success", "rejected"]);
+  expect(x).toMatchObject({ confirmed: false, reason: "call 1 was rejected before it ran" });
+  expect(resultHash(x)).toBe(resultHash(y));
+
+  const initcode = await run({ ...plain(fresh()), calls: [{ create: `0x${"00".repeat(49_153)}`, data: "0x", value: "0" }] });
+  expect(initcode.txs).toEqual([{ status: "rejected", gasUsed: "0", created: null }]);
+
+  const deployer = fresh();
+  const deploy = await run({ ...plain(fresh()), version: 2, deployer, deploy: [{ create: `0x${"00".repeat(49_153)}`, data: "0x", value: "0" }] });
+  expect(deploy.reason).toBe("deploy call 0 was rejected before it ran");
 }, 60_000);

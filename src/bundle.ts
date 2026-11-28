@@ -1,17 +1,18 @@
+import { maxUint256 } from "viem";
 import { z } from "zod";
 import { hashJson } from "./rules";
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform((a) => a.toLowerCase() as `0x${string}`);
 const hex = z.string().regex(/^0x([0-9a-fA-F]{2})*$/) as z.ZodType<`0x${string}`>;
 const word = z.string().regex(/^0x[0-9a-fA-F]{64}$/).transform((w) => w.toLowerCase() as `0x${string}`);
-const uint = z.string().regex(/^\d+$/);
+const uint = z.string().regex(/^\d+$/).refine((v) => BigInt(v) <= maxUint256, "must fit in a uint256");
 
 export const call = z
   .object({
     to: addr.optional(),
     create: hex.optional(),
     data: hex.default("0x"),
-    value: z.string().regex(/^\d+$/).default("0"),
+    value: uint.default("0"),
   })
   .refine((c) => Boolean(c.to) !== Boolean(c.create), "a call has exactly one of `to` or `create`");
 
