@@ -28,11 +28,19 @@ severity, and --duplicate marks its root cause as already found. --finding, --ch
 commitments SapperCheckerNet expects. --deadline stops the replay and its fork after that many seconds
 (${DEADLINE_S} by default).
 
-Exit codes: 0 the finding reproduces, 2 it does not, 1 the replay could not run (fix the cause and run it again).`;
+Exit codes: 0 the finding reproduces; 2 it does not, or the bundle is refused, which running it again cannot change;
+1 the replay could not run (fix the cause and run it again).`;
 
 const fail = (message: string): never => {
   console.error(message);
   process.exit(1);
+};
+
+// A bundle the schema refuses stays refused whatever the RPC, the rules or a retry, so it ends like a replay that does
+// not reproduce: a result on one line and exit code 2.
+const refuse = (reason: string): never => {
+  console.log(JSON.stringify({ confirmed: false, passes: false, reason }));
+  process.exit(2);
 };
 
 // One line for any error: viem's carry their node's answer in `details`, and our own wrap a cause.
@@ -65,17 +73,17 @@ const { values, positionals } = (() => {
   }
 })();
 
-async function read<S extends z.ZodType>(schema: S, path: string | undefined, flag: string): Promise<z.output<S>> {
+async function read<S extends z.ZodType>(schema: S, path: string | undefined, flag: string, refused = (reason: string) => fail(`${flag}: ${reason}`)): Promise<z.output<S>> {
   if (!path) return fail(`${flag} is missing (see sapper-replay --help)`);
   const file = Bun.file(path);
   if (!(await file.exists())) return fail(`${flag}: no file at ${path}`);
   const parsed = schema.safeParse(await file.json().catch(() => fail(`${flag}: ${path} is not JSON`)));
-  if (!parsed.success) return fail(`${flag}: ${parsed.error.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(" ")).join("; ")}`);
+  if (!parsed.success) return refused(parsed.error.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(" ")).join("; "));
   return parsed.data;
 }
 
 const readRules = (path?: string) => (path ? read(ruleSet, path, "--rules") : Promise.resolve([]));
-const readBundle = (path?: string) => read(bundleSchema, path, "--bundle");
+const readBundle = (path?: string) => read(bundleSchema, path, "--bundle", refuse);
 const command = positionals[0];
 
 if (values.help) {

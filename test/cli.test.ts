@@ -137,6 +137,32 @@ test("bad commitment and ballot arguments are refused before forking, in one lin
   }
 });
 
+// Nothing listens on the RPC given here: a refused bundle never reaches a fork.
+test("a bundle the schema refuses exits 2 with a one-line result, from replay and from hash", async () => {
+  const deployer = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
+  const v2 = { ...b, version: 2, deployer, deploy: [{ create: "0x60" }] };
+  const cases: [unknown, string][] = [
+    [{ ...v2, deployer: b.attacker }, "the deployer and the attacker are the same account; they must differ"],
+    [{ ...v2, calls: [{ to: s.target, data: "0xAB" }] }, "calls.0.data has uppercase hex; version 2 needs lowercase"],
+  ];
+  for (const [i, [bundle, reason]] of cases.entries()) {
+    const path = join(dir, `refused-${i}.json`);
+    await Bun.write(path, JSON.stringify(bundle));
+    for (const args of [["replay", "--bundle", path, "--rpc", "http://127.0.0.1:9"], ["hash", "--bundle", path]]) {
+      const { out, code } = await cli(args);
+      expect({ args: args[0], code, lines: out.trim().split("\n").length, result: JSON.parse(out) }).toEqual({ args: args[0], code: 2, lines: 1, result: { confirmed: false, passes: false, reason } });
+    }
+  }
+});
+
+test("a reserved attacker is measured, and exits 2 with the full result", async () => {
+  const path = join(dir, "reserved.json");
+  await Bun.write(path, JSON.stringify({ ...b, attacker: "0x0000000000000000000000000000000000000000" }));
+  const { out, code } = await cli(["replay", "--bundle", path], { RPC_URL: chain.url });
+  expect(code).toBe(2);
+  expect(JSON.parse(out)).toMatchObject({ confirmed: false, passes: false, reason: "attacker is a reserved address", measurement: { reason: "attacker is a reserved address" } });
+}, 60_000);
+
 test("a replay that cannot run prints one line and exits 1", async () => {
   const { err, code } = await cli(["replay", "--bundle", join(dir, "bundle.json"), "--rpc", "http://127.0.0.1:9"]);
   expect(code).toBe(1);

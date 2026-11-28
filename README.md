@@ -94,7 +94,7 @@ bun src/cli.ts root --rules rules.json
 ```
 
 - Without `--rpc`, `replay` reads `RPC_URL_<chainId>` (`RPC_URL_4663` for Robinhood Chain), then `RPC_URL`. It refuses an endpoint that serves a different chain from the bundle's.
-- `passes` is the replay vote a Checker casts: the claim is confirmed and the replay never reached HyperCore. The exit code follows it: `0` when it passes, `2` when it does not, and `1`, with no output, when the replay could not run.
+- `passes` is the replay vote a Checker casts: the claim is confirmed and the replay never reached HyperCore.
 - The fork gives each request to the upstream 30 seconds and retries one that times out 3 times. A request that still fails stops the replay with exit code `1`. `--deadline` stops the whole replay, and its fork, after that many seconds (900 by default), also with exit code `1`. On SIGINT or SIGTERM the fork is stopped before the command exits with `130` or `143`.
 - `--finding`, `--checker` and `--salt` add `commitment`, the value `SapperCheckerNet.commit` expects for this replay.
 - `--prices` rates the finding with the public rubric and adds `rubric`. With `--rated`, the severity the finding was rated at, the output adds the dispute `ballot`, and `voteCommitment` when the three values above are given. `--duplicate` marks the root cause as already found. Checkers vote on disputes from the Elysium release on.
@@ -104,6 +104,20 @@ A prices file gives each asset's dollar price and decimals, keyed by `eth` or a 
 ```json
 { "eth": { "usd": 3000, "decimals": 18 }, "0x…": { "usd": 1, "decimals": 6 } }
 ```
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | The finding reproduces: `passes` is true. `hash` and `root` exit `0` once they print their value. |
+| `2` | The finding does not reproduce, or the bundle is refused. That follows from the bundle and the chain at its pinned block, so running it again gives the same answer. |
+| `1` | The replay could not run, and nothing was measured. Fix the cause and run it again. |
+| `130`, `143` | SIGINT or SIGTERM stopped the command, after stopping the fork. |
+
+- A bundle the schema refuses prints one line on stdout, `{"confirmed":false,"passes":false,"reason":"…"}`, and exits `2` before any fork starts. That covers a malformed field, a version 2 form that is not canonical, a deployer that is the attacker and more than 24 calls. `hash` refuses such a bundle the same way.
+- Every other bundle is replayed, and the full result gives the reason it did not confirm, such as a reserved address, a privileged attacker, an attacker that is not fresh or a target without code. Its `resultHash` is the value Checkers vote on.
+- Exit code `1` is for what the operator supplies: command line arguments, the rules, `--tokens` and prices files, the RPC, `anvil` and the deadline. The error is one line on stderr. `root` exits `1` for a rules file it refuses.
+- These codes belong to the command line. In the library, `bundle.parse` throws for a bundle the schema refuses, and `replay` returns a measurement for every other refusal.
 
 ## Rules
 
