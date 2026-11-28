@@ -109,7 +109,7 @@ test("replay finds its RPC from RPC_URL_<chainId> and prints both commitments", 
 test("hash without --bundle and root without --rules exit 1", async () => {
   for (const [command, flag] of [["hash", "--bundle"], ["root", "--rules"]]) {
     const { out, err, code } = await cli([command!]);
-    expect({ command, code, out, err: err.trim() }).toEqual({ command, code: 1, out: "", err: `${flag} is missing (see sapper-replay --help)` });
+    expect({ command, code, out, err: err.trim() }).toEqual({ command, code: 1, out: "", err: `${flag} is missing (see bun src/cli.ts --help)` });
   }
 });
 

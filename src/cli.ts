@@ -11,14 +11,16 @@ import { ballot, priceTable, rate, rootCause, SEVERITIES, type Prices, type Seve
 
 const DEADLINE_S = 900;
 
-const usage = `sapper-replay: replay a Sapper reproduction bundle on a fork and print the measured result.
+const usage = `Replays a Sapper reproduction bundle on a fork and prints the measured result.
 
 Usage
-  sapper-replay replay --bundle bundle.json [--rules rules.json] [--rpc <archive rpc url>] [--tokens 0x..,0x.. ...]
-                       [--prices prices.json] [--rated <Critical|High|Medium|Low>] [--duplicate]
-                       [--finding 0x.. --checker 0x.. --salt 0x..] [--deadline <seconds>]
-  sapper-replay hash --bundle bundle.json
-  sapper-replay root --rules rules.json
+  bun src/cli.ts replay --bundle bundle.json [--rules rules.json] [--rpc <archive rpc url>] [--tokens 0x..,0x.. ...]
+                        [--prices prices.json] [--rated <Critical|High|Medium|Low>] [--duplicate]
+                        [--finding 0x.. --checker 0x.. --salt 0x..] [--deadline <seconds>]
+  bun src/cli.ts hash --bundle bundle.json
+  bun src/cli.ts root --rules rules.json
+
+A project that installs the package runs the same commands as bunx sapper-replay.
 
 The replay forks the bundle's chain at its pinned block, so the RPC must serve historical state for that chain.
 Without --rpc it reads RPC_URL_<chainId> (RPC_URL_4663 for Robinhood Chain), then RPC_URL.
@@ -70,12 +72,12 @@ const { values, positionals } = (() => {
   try {
     return parseArgs({ args: Bun.argv.slice(2), allowPositionals: true, options });
   } catch (err) {
-    return fail(`${(err as Error).message.split(". ")[0]} (see sapper-replay --help)`);
+    return fail(`${(err as Error).message.split(". ")[0]} (see bun src/cli.ts --help)`);
   }
 })();
 
 async function read<S extends z.ZodType>(schema: S, path: string | undefined, flag: string, refused = (reason: string) => fail(`${flag}: ${reason}`)): Promise<z.output<S>> {
-  if (!path) return fail(`${flag} is missing (see sapper-replay --help)`);
+  if (!path) return fail(`${flag} is missing (see bun src/cli.ts --help)`);
   const file = Bun.file(path);
   if (!(await file.exists())) return fail(`${flag}: no file at ${path}`);
   const parsed = schema.safeParse(await file.json().catch(() => fail(`${flag}: ${path} is not JSON`)));
@@ -106,7 +108,7 @@ if (command === "hash") {
   process.exit(0);
 }
 
-if (command !== "replay") fail(`unknown command ${JSON.stringify(command)} (see sapper-replay --help)`);
+if (command !== "replay") fail(`unknown command ${JSON.stringify(command)} (see bun src/cli.ts --help)`);
 
 const rated = values.rated as Severity | undefined;
 if (rated && !SEVERITIES.includes(rated)) fail(`--rated ${rated} is not one of ${SEVERITIES.join(", ")}`);

@@ -73,6 +73,8 @@ The replay runs on a local fork. It sends nothing to the live chain and needs no
 
 ## Command line (0.2.0)
 
+From a clone of this repository, run each command as `bun src/cli.ts`, which runs the version checked out. A project that installs the package runs the same commands as `bunx sapper-replay`.
+
 ```sh
 bun src/cli.ts replay --bundle bundle.json [--rules rules.json] [--rpc <url>] [--tokens 0x..,0x.. ...]
                       [--prices prices.json] [--rated <Critical|High|Medium|Low>] [--duplicate]
