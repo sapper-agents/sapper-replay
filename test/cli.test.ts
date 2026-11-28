@@ -144,6 +144,7 @@ test("a bundle the schema refuses exits 2 with a one-line result, from replay an
   const cases: [unknown, string][] = [
     [{ ...v2, deployer: b.attacker }, "the deployer and the attacker are the same account; they must differ"],
     [{ ...v2, calls: [{ to: s.target, data: "0xAB" }] }, "calls.0.data has uppercase hex; version 2 needs lowercase"],
+    [{ ...b, calls: Array.from({ length: 25 }, () => b.calls[0]) }, "calls has 25 calls; an attacker sends at most 24"],
   ];
   for (const [i, [bundle, reason]] of cases.entries()) {
     const path = join(dir, `refused-${i}.json`);

@@ -87,6 +87,7 @@ function canonicalV2(b: { version: number; calls: BundleCall[]; deploy?: BundleC
   b.setup?.values.forEach((v, i) => decimal(v, ["setup", "values", i]));
 }
 
+const count = (input: unknown) => (input as unknown[]).length;
 const versionOf = (version: 1 | 2, object: Strictness) =>
   object({
     version: z.literal(version),
@@ -94,10 +95,10 @@ const versionOf = (version: 1 | 2, object: Strictness) =>
     target: addr,
     forkBlock: z.number().int().nonnegative(),
     deployer: addr.optional(),
-    deploy: z.array(callOf(object)).min(1).max(MAX_DEPLOY).optional(),
+    deploy: z.array(callOf(object)).min(1, "is empty; leave it out, with the deployer, when nothing needs deploying").max(MAX_DEPLOY, { error: (iss) => `has ${count(iss.input)} calls; a bundle deploys with at most ${MAX_DEPLOY}` }).optional(),
     setup: setupOf(object).optional(),
     attacker: addr,
-    calls: z.array(callOf(object)).min(1).max(MAX_CALLS),
+    calls: z.array(callOf(object)).min(1, "is empty; the attacker sends at least one call").max(MAX_CALLS, { error: (iss) => `has ${count(iss.input)} calls; an attacker sends at most ${MAX_CALLS}` }),
     claim: claimOf(object),
   });
 
