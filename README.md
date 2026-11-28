@@ -22,7 +22,7 @@ flowchart LR
 | [`v0.1.0`](https://github.com/sapper-agents/sapper-replay/tree/v0.1.0) | Sapper on Robinhood Chain today | version 1 |
 | `main` (0.2.0) | the Elysium release of Sapper | versions 1 and 2 |
 
-A version 1 bundle has the same bundle hash in both. Its result hash differs: from 0.2.0 every measurement also records the watched contract's balances, and a balance claim counts only when the watched contract lost what the attacker gained. To check a result committed on Robinhood Chain today, replay with `v0.1.0`.
+A version 1 bundle has the same bundle hash in both. `v0.1.0` dropped stray `deployer`, `deploy` and `setup` keys from a version 1 bundle and hashed it without them; 0.2.0 refuses a version 1 bundle that carries any of them. Its result hash differs: from 0.2.0 every measurement also records the watched contract's balances, and a balance claim counts only when the watched contract lost what the attacker gained. To check a result committed on Robinhood Chain today, replay with `v0.1.0`.
 
 ## Requirements
 
