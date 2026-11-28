@@ -50,6 +50,30 @@ export const setup = z
 // timelock, executed as the timelock would. Roles, rules and balances are measured from the state the phase
 // leaves. A bundle with neither stays version 1, byte for byte, so an engine that predates version 2 refuses what
 // it cannot replay rather than dropping a field it does not know.
+// Version 2 accepts one spelling of each replay, so a bundle cannot be resubmitted under a new hash: lowercase hex,
+// values without leading zeros, and no data beside creation code, which a create call sends on its own. Version 1
+// keeps the looser forms its hashes were computed from.
+const DECIMAL = /^(0|[1-9]\d*)$/;
+function canonicalV2(b: { version: number; calls: z.infer<typeof call>[]; deploy?: z.infer<typeof call>[]; setup?: z.infer<typeof setup> }, ctx: z.RefinementCtx) {
+  if (b.version !== 2) return;
+  const lower = (value: string, path: (string | number)[]) => {
+    if (value !== value.toLowerCase()) ctx.addIssue({ code: "custom", path, message: "is lowercase hex in version 2" });
+  };
+  const decimal = (value: string, path: (string | number)[]) => {
+    if (!DECIMAL.test(value)) ctx.addIssue({ code: "custom", path, message: "has no leading zeros in version 2" });
+  };
+  for (const key of ["deploy", "calls"] as const) {
+    (b[key] ?? []).forEach((c, i) => {
+      if (c.create && c.data !== "0x") ctx.addIssue({ code: "custom", path: [key, i, "data"], message: "is empty on a create call in version 2" });
+      if (c.create) lower(c.create, [key, i, "create"]);
+      lower(c.data, [key, i, "data"]);
+      decimal(c.value, [key, i, "value"]);
+    });
+  }
+  b.setup?.payloads.forEach((p, i) => lower(p, ["setup", "payloads", i]));
+  b.setup?.values.forEach((v, i) => decimal(v, ["setup", "values", i]));
+}
+
 export const bundle = z
   .object({
     version: z.union([z.literal(1), z.literal(2)]),
@@ -66,7 +90,8 @@ export const bundle = z
   .refine((b) => Boolean(b.deployer) === Boolean(b.deploy), "deploy calls come with their deployer, and a deployer with deploy calls")
   .refine((b) => !(b.deploy && b.setup), "a bundle deploys new code or applies a queued operation, not both")
   .refine((b) => (b.version === 2) === Boolean(b.deploy || b.setup), "version 2 has deploy calls or a setup; version 1 has neither")
-  .refine((b) => b.deployer !== b.attacker, "the deployer and the attacker are different accounts");
+  .refine((b) => b.deployer !== b.attacker, "the deployer and the attacker are different accounts")
+  .superRefine(canonicalV2);
 
 export type Bundle = z.infer<typeof bundle>;
 export type BundleCall = z.infer<typeof call>;

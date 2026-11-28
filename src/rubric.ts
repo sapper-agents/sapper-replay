@@ -14,7 +14,7 @@ export type Prices = Record<string, { usd: number; decimals: number }>;
 // Same target and same entry points: the same bug, however the calls are ordered or parameterised and
 // whatever it is claimed as. A bundle that names no entry point is told apart by its claim instead.
 export function rootCause(b: Bundle): Hex {
-  const selectors = [...new Set(b.calls.filter((c) => c.to && c.data.length >= 10).map((c) => `${c.to}:${c.data.slice(0, 10)}`))].sort();
+  const selectors = [...new Set(b.calls.filter((c) => c.to && c.data.length >= 10).map((c) => `${c.to}:${c.data.slice(0, 10).toLowerCase()}`))].sort();
   const created = b.calls.some((c) => c.create);
   const claim = selectors.length ? undefined : b.claim.kind === "invariant" ? `rule:${b.claim.invariantId}` : `gain:${b.claim.token}`;
   return hashJson({ target: b.target, claim, selectors, created });

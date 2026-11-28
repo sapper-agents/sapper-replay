@@ -227,6 +227,8 @@ Version 2 adds one phase that runs before the attacker's calls, always from an a
 
 A bundle with neither phase must say `"version": 1`, so an engine that predates version 2 refuses the bundle instead of silently skipping the phase.
 
+Version 2 accepts one spelling of each bundle, so the same replay cannot be resubmitted under another bundle hash: hex in lowercase, values without leading zeros, and no `data` on a `create` call, which sends its creation code alone.
+
 ## Measurement and result hash
 
 The measurement records:

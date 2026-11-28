@@ -48,3 +48,20 @@ test("a value must fit in a uint256", () => {
   const setup = { timelock: D, targets: [A], values: [(2n ** 256n).toString()], payloads: ["0x"], predecessor: word, salt: word };
   expect(bundle.safeParse({ ...plain, version: 2, setup }).success).toBe(false);
 });
+
+test("version 2 accepts one form of each replay; version 1 keeps its looser forms", () => {
+  const v2 = { ...plain, version: 2, deployer: D, deploy: [{ create: "0x60" }] };
+  const issues = (b: unknown) => bundle.safeParse(b).error?.issues.map((i) => `${i.path.join(".")} ${i.message}`);
+  expect(issues(v2)).toBeUndefined();
+  expect(issues({ ...v2, deploy: [{ create: "0x60", data: "0xdeadbeef" }] })).toEqual(["deploy.0.data is empty on a create call in version 2"]);
+  expect(issues({ ...v2, deploy: [{ create: "0x6A" }] })).toEqual(["deploy.0.create is lowercase hex in version 2"]);
+  expect(issues({ ...v2, calls: [{ to: A, data: "0xABCD" }] })).toEqual(["calls.0.data is lowercase hex in version 2"]);
+  expect(issues({ ...v2, calls: [{ to: A, value: "007" }] })).toEqual(["calls.0.value has no leading zeros in version 2"]);
+  const word = `0x${"00".repeat(32)}`;
+  const setup = { timelock: D, targets: [A], values: ["01"], payloads: ["0x3659CFE6"], predecessor: word, salt: word };
+  expect(issues({ ...plain, version: 2, setup })).toEqual(["setup.payloads.0 is lowercase hex in version 2", "setup.values.0 has no leading zeros in version 2"]);
+
+  const loose = { ...plain, calls: [{ create: "0x60", data: "0xAB", value: "007" }] };
+  expect(issues(loose)).toBeUndefined();
+  expect(bundleHash(loose as unknown as Bundle)).not.toBe(bundleHash({ ...loose, calls: [{ create: "0x60", data: "0xab", value: "7" }] } as unknown as Bundle));
+});

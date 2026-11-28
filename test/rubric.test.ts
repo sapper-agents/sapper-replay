@@ -20,6 +20,7 @@ test("one bug is one root cause however it is called or claimed", () => {
   const x = bundle([{ to: target, data: "0x11111111aaaa", value: "0" }, { to: target, data: "0x22222222", value: "0" }]);
   const y = bundle([{ to: target, data: "0x22222222", value: "0" }, { to: target, data: "0x11111111bbbb", value: "5" }], { kind: "invariant", invariantId: "a" });
   expect(rootCause(x)).toBe(rootCause(y));
+  expect(rootCause(bundle([{ to: target, data: "0xABCDEF12", value: "0" }]))).toBe(rootCause(bundle([{ to: target, data: "0xabcdef12", value: "0" }])));
   expect(rootCause(x)).not.toBe(rootCause(bundle([{ to: target, data: "0x33333333", value: "0" }])));
   const helper = [{ create: "0x6000", data: "0x", value: "0" }] as Bundle["calls"];
   expect(rootCause(bundle(helper))).not.toBe(rootCause(bundle(helper, { kind: "invariant", invariantId: "a" })));
