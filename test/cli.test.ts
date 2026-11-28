@@ -62,6 +62,39 @@ test("replay without an RPC says which variable to set", async () => {
   expect(err).toContain(`RPC_URL_${CHAIN_ID}`);
 });
 
+test("--help prints the usage and exits 0", async () => {
+  const { out, code } = await cli(["--help"]);
+  expect(code).toBe(0);
+  expect(out).toContain("Usage");
+});
+
+// Nothing listens on the RPC given here, so each refusal has to come before the fork starts.
+test("bad commitment and ballot arguments are refused before forking, in one line", async () => {
+  const hex = `0x${"ab".repeat(32)}`, checker = "0x00000000000000000000000000000000000000c1";
+  const replayWith = (...args: string[]) => cli(["replay", "--bundle", join(dir, "bundle.json"), "--rpc", "http://127.0.0.1:9", ...args]);
+  const cases: [string[], string][] = [
+    [["--finding", hex], "--finding, --checker and --salt go together"],
+    [["--finding", "0x12", "--checker", checker, "--salt", hex], "--finding must be 32 bytes of hex"],
+    [["--finding", hex, "--checker", checker, "--salt", "nothex"], "--salt must be 32 bytes of hex"],
+    [["--finding", hex, "--checker", "0x1", "--salt", hex], "--checker must be an address"],
+    [["--duplicate"], "--duplicate needs --rated"],
+    [["--tokens", "0x01,junk"], '--tokens: watched token "0x01" is not an address'],
+    [["--bogus"], "Unknown option '--bogus'"],
+  ];
+  for (const [args, message] of cases) {
+    const { err, code } = await replayWith(...args);
+    expect({ args, code, lines: err.trim().split("\n").length }).toEqual({ args, code: 1, lines: 1 });
+    expect(err).toContain(message);
+  }
+});
+
+test("a replay that cannot run prints one line and exits 1", async () => {
+  const { err, code } = await cli(["replay", "--bundle", join(dir, "bundle.json"), "--rpc", "http://127.0.0.1:9"]);
+  expect(code).toBe(1);
+  expect(err.trim().split("\n")).toHaveLength(1);
+  expect(err).not.toContain("    at ");
+}, 30_000);
+
 test("a call the node rejects is measured and exits 2", async () => {
   const path = join(dir, "too-much.json");
   await Bun.write(path, JSON.stringify({ ...b, calls: [{ to: s.target, data: "0x", value: (2000n * 10n ** 18n).toString() }] }));

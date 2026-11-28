@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
-import type { Address, Hex } from "viem";
+import { BaseError, isAddress, type Address, type Hex } from "viem";
 import { z } from "zod";
 import { bundle as bundleSchema, bundleHash } from "./bundle";
 import { invariantsRoot, rule } from "./rules";
-import { fork } from "./anvil";
+import { fork, type Fork } from "./anvil";
 import { passes, replay, resultHash, watchedAssets } from "./replay";
 import { commitmentOf, voteCommitmentOf } from "./commitment";
 import { ballot, rate, rootCause, SEVERITIES, type Prices, type Severity } from "./rubric";
@@ -23,12 +23,23 @@ Without --rpc it reads RPC_URL_<chainId> (RPC_URL_8453 for Base, for example), t
 
 --prices rates the finding with the public rubric. --rated adds the dispute ballot for a finding rated at that
 severity, and --duplicate marks its root cause as already found. --finding, --checker and --salt add the
-commitments SapperCheckerNet expects.`;
+commitments SapperCheckerNet expects.
 
-const { values, positionals } = parseArgs({
-  args: Bun.argv.slice(2),
-  allowPositionals: true,
-  options: {
+Exit codes: 0 the finding reproduces, 2 it does not, 1 the replay could not run (fix the cause and run it again).`;
+
+const fail = (message: string): never => {
+  console.error(message);
+  process.exit(1);
+};
+
+// One line for any error: viem's carry their node's answer in `details`, and our own wrap a cause.
+function oneLine(err: unknown): string {
+  if (err instanceof BaseError) return [err.shortMessage.replace(/\.$/, ""), err.details].filter(Boolean).join(": ").replace(/\s+/g, " ");
+  if (err instanceof Error) return `${err.message}${err.cause ? `: ${oneLine(err.cause)}` : ""}`.replace(/\s+/g, " ");
+  return String(err);
+}
+
+const options = {
     bundle: { type: "string" },
     rules: { type: "string" },
     rpc: { type: "string" },
@@ -40,18 +51,20 @@ const { values, positionals } = parseArgs({
     checker: { type: "string" },
     salt: { type: "string" },
     help: { type: "boolean", short: "h" },
-  },
-});
+} as const;
 
-const fail = (message: string): never => {
-  console.error(message);
-  process.exit(1);
-};
+const { values, positionals } = (() => {
+  try {
+    return parseArgs({ args: Bun.argv.slice(2), allowPositionals: true, options });
+  } catch (err) {
+    return fail(`${(err as Error).message.split(". ")[0]} (see sapper-replay --help)`);
+  }
+})();
 
 const prices = z.record(z.string(), z.object({ usd: z.number().nonnegative(), decimals: z.number().int().min(0).max(36) }));
 
 async function read<S extends z.ZodType>(schema: S, path: string | undefined, flag: string): Promise<z.output<S>> {
-  if (!path) return fail(`${flag} is required.\n\n${usage}`);
+  if (!path) return fail(`${flag} is required (see sapper-replay --help)`);
   const file = Bun.file(path);
   if (!(await file.exists())) return fail(`${flag}: no file at ${path}`);
   const parsed = schema.safeParse(await file.json().catch(() => fail(`${flag}: ${path} is not JSON`)));
@@ -63,9 +76,13 @@ const readRules = (path?: string) => (path ? read(rule.array(), path, "--rules")
 const readBundle = (path?: string) => read(bundleSchema, path, "--bundle");
 const command = positionals[0];
 
-if (values.help || !command) {
+if (values.help) {
   console.log(usage);
-  process.exit(command ? 0 : 1);
+  process.exit(0);
+}
+if (!command) {
+  console.error(usage);
+  process.exit(1);
 }
 
 if (command === "root") {
@@ -78,11 +95,18 @@ if (command === "hash") {
   process.exit(0);
 }
 
-if (command !== "replay") fail(usage);
+if (command !== "replay") fail(`unknown command ${JSON.stringify(command)} (see sapper-replay --help)`);
 
 const rated = values.rated as Severity | undefined;
 if (rated && !SEVERITIES.includes(rated)) fail(`--rated is one of ${SEVERITIES.join(", ")}`);
 if (rated && !values.prices) fail("--rated needs --prices: the ballot compares the rating with the rubric's");
+if (values.duplicate && !rated) fail("--duplicate needs --rated: it marks the rated finding's root cause as already found");
+const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
+const signing = [values.finding, values.checker, values.salt];
+if (signing.some((v) => v !== undefined) && !signing.every((v) => v !== undefined)) fail("--finding, --checker and --salt go together");
+if (values.finding !== undefined && !BYTES32.test(values.finding)) fail("--finding must be 32 bytes of hex");
+if (values.salt !== undefined && !BYTES32.test(values.salt)) fail("--salt must be 32 bytes of hex");
+if (values.checker !== undefined && !isAddress(values.checker, { strict: false })) fail("--checker must be an address");
 
 const b = await readBundle(values.bundle);
 const rules = await readRules(values.rules);
@@ -93,10 +117,11 @@ try {
 } catch (err) {
   fail(`--tokens: ${(err as Error).message}`);
 }
-const rpc = values.rpc ?? process.env[`RPC_URL_${b.chainId}`] ?? process.env.RPC_URL ?? fail(`No RPC for chain ${b.chainId}: pass --rpc or set RPC_URL_${b.chainId}.`);
+const rpc = values.rpc ?? process.env[`RPC_URL_${b.chainId}`] ?? process.env.RPC_URL ?? fail(`no RPC for chain ${b.chainId}: pass --rpc or set RPC_URL_${b.chainId}`);
 
-const lab = await fork({ upstream: rpc, block: b.forkBlock, chainId: b.chainId });
+let lab: Fork | undefined;
 try {
+  lab = await fork({ upstream: rpc, block: b.forkBlock, chainId: b.chainId });
   const m = await replay(lab, b, rules, tokens);
   const hash = resultHash(m);
   const passed = passes(m);
@@ -123,6 +148,9 @@ try {
     ),
   );
   process.exitCode = passed ? 0 : 2;
+} catch (err) {
+  console.error(oneLine(err));
+  process.exitCode = 1;
 } finally {
-  await lab.stop();
+  await lab?.stop();
 }
