@@ -36,8 +36,8 @@ export type Measurement = {
 // this result, so every Checker lands on the same one.
 export const UNAVAILABLE = hashJson({ unavailable: true });
 
-// A fork that stalls on its archive node leaves a transaction pending. Past this the replay fails, and its job
-// runs again on a fresh fork.
+// A fork that stalls on its archive node leaves a transaction pending. Past this the replay fails, to be run again
+// on a fresh fork.
 const RECEIPT_MS = 120_000;
 
 // Accounts the engine acts as itself, and addresses nobody holds a key for: the zero address, the precompiles from
@@ -192,8 +192,7 @@ function staleness(nonce: number, code: Hex | undefined, held: (readonly [string
 }
 
 // Runs the deploy calls of a version 2 bundle from its fresh deployer, funded with exactly the ETH those
-// calls send. Replay, the Breaker's session and the API's dry run all deploy through here, so the
-// deployed state is identical in each.
+// calls send. Exported so anything else that deploys a bundle's code reaches the state the replay measures.
 export async function deploy(fork: Fork, plan: DeployPlan) {
   const pinned = BigInt(fork.base);
   const [nonce, code] = await Promise.all([

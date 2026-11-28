@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-// A plain Uniswap v4 router for the fork lab. It swaps, changes liquidity and donates for any pool key through
+// A plain Uniswap v4 router for bundles on a fork. It swaps, changes liquidity and donates for any pool key through
 // PoolManager's unlock callback, paying and receiving with its own balance. Send ETH with any call, buy tokens with
-// `swap`, and move what it holds with `sweep`. Copy it into a compile call to extend it (a receive hook, a loop).
+// `swap`, and move what it holds with `sweep`.
 
 struct PoolKey {
     address currency0;

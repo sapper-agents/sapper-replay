@@ -6,9 +6,9 @@ import { poolKey, TEST_TOKEN, type PoolKey, type Probe } from "./probe";
 // Ready-made rules an owner can pick instead of writing their own. A pack expands into ordinary rules, so its rules
 // hash into the registered root and replay like any other.
 
-// Uniswap v4 on each chain the pack runs on, the one table the pack, the console and check-hook.ts read. Robinhood
-// Chain's are from docs.uniswap.org/contracts/v4/deployments, Elysium's from github.com/Uniswap/contracts
-// (deployments/99901.md); an Elysium pool's native currency is HYPE.
+// Uniswap v4 on each chain the pack runs on. Robinhood Chain's addresses are from
+// docs.uniswap.org/contracts/v4/deployments, Elysium's from github.com/Uniswap/contracts (deployments/99901.md); an
+// Elysium pool's native currency is HYPE.
 export const V4_DEPLOYMENTS: Record<number, { manager: Address; quoter: Address }> = {
   4663: { manager: "0x8366a39cc670b4001a1121b8f6a443a643e40951", quoter: "0x8dc178efb8111bb0973dd9d722ebeff267c98f94" },
   99901: { manager: "0xe2e105d3f7209a9da11f83ccf3e7398a753823f1", quoter: "0x379f556c5a748bd7cc9baf0f7a344094ac1814f5" },

@@ -8,8 +8,8 @@ export const SEVERITIES = ["Critical", "High", "Medium", "Low"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 export const severityIndex = (s: Severity) => SEVERITIES.indexOf(s);
 
-// Dollar price and decimals per asset: "eth" or a lowercase token address. The Breaker's bond, the
-// rating and every dispute ballot price a gain from the same table.
+// Dollar price and decimals per asset: "eth" or a lowercase token address. The rating and every dispute
+// ballot price a gain from the same table.
 export type Prices = Record<string, { usd: number; decimals: number }>;
 
 const price = z.object({ usd: z.number().nonnegative(), decimals: z.number().int().min(0).max(36) });
