@@ -14,10 +14,11 @@ export type ReceiptBody = {
   toolCallsHash: Hex;
   costMicros: number;
   outputHash: Hex;
-  // Labels on the step, such as "evm_only". Hashed only when there are any, so untagged receipts keep their hashes.
+  // Labels on the step, such as "evm_only". Hashed only when there are any, so an untagged receipt hashes as it
+  // does in v0.1.0.
   tags?: string[] | null;
-  // Facts a step decided on, such as the price rounds behind a severity. Hashed only when present, so
-  // receipts written before it existed keep their hashes.
+  // Facts a step decided on, such as the price rounds behind a severity. Hashed only when present, for the same
+  // reason.
   payload?: Record<string, unknown> | null;
 };
 

@@ -27,8 +27,8 @@ export type Measurement = {
   probes?: Seeded[];
   confirmed: boolean;
   reason: string;
-  // HyperCore addresses the bundle or the rule reads called into. Present only when there are any, so results
-  // on other chains hash as before.
+  // HyperCore addresses the bundle or the rule reads called into. Present only when there are any, so a replay that
+  // reached none hashes without the field.
   hypercore?: string[];
 };
 
