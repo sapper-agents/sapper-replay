@@ -1,6 +1,6 @@
 import { encodeFunctionData, erc20Abi, pad, toHex, zeroAddress, type Address, type Hex } from "viem";
 import { poolId, PROBE, PROBE_OPERATOR, seedData, seedsFor, TEST_TOKEN } from "./probe";
-import { probesIn, type Rule } from "./rules";
+import { isRevert, probesIn, tryCall, type Rule } from "./rules";
 import { mined, type Fork } from "./anvil";
 import artifacts from "./v4/artifacts.json";
 
@@ -16,18 +16,17 @@ async function deal(fork: Fork, token: Address, who: Address, amount: bigint) {
   let list: { accessList: { address: string; storageKeys: Hex[] }[] };
   try {
     list = (await fork.test.request({ method: "eth_createAccessList" as never, params: [{ to: token, data }, "latest"] as never })) as typeof list;
-  } catch {
+  } catch (err) {
+    if (!isRevert(err)) throw err;
     return false;
   }
   const value = pad(toHex(amount), { size: 32 });
   for (const slot of list.accessList.find((x) => x.address.toLowerCase() === token)?.storageKeys ?? []) {
-    try {
-      const res = await fork.pub.call({ to: token, data, stateOverride: [{ address: token, stateDiff: [{ slot, value }] }] });
-      if (res.data && BigInt(res.data) === amount) {
-        await fork.test.setStorageAt({ address: token, index: slot, value });
-        return true;
-      }
-    } catch {}
+    const res = await tryCall(fork.pub, { to: token, data, stateOverride: [{ address: token, stateDiff: [{ slot, value }] }] });
+    if (res && res !== "0x" && BigInt(res) === amount) {
+      await fork.test.setStorageAt({ address: token, index: slot, value });
+      return true;
+    }
   }
   return false;
 }

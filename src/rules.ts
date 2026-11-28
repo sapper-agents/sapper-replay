@@ -1,4 +1,4 @@
-import { decodeFunctionResult, encodeFunctionData, keccak256, parseAbiItem, toBytes, type AbiFunction, type Address, type Hex, type PublicClient } from "viem";
+import { ContractFunctionRevertedError, decodeFunctionResult, encodeFunctionData, ExecutionRevertedError, keccak256, parseAbiItem, toBytes, type Abi, type AbiFunction, type Address, type BaseError, type CallParameters, type Hex, type PublicClient } from "viem";
 import { z } from "zod";
 import { normalizeProbe, probeCall, probeOperand, type Probe } from "./probe";
 
@@ -88,14 +88,48 @@ function toBig(value: unknown): bigint {
 
 export const probesIn = (rules: Rule[]): Probe[] => rules.flatMap((r) => [r.lhs, r.rhs]).flatMap((o) => ("probe" in o ? [o.probe] : []));
 
+// anvil answers a revert with code 3, and a halt (out of gas, a bad jump) with -32003 and "EVM error <halt>".
+const HALT = /^EVM error /;
+
+// True when a call failed because the EVM reverted or halted it: that is what the contract did, so it is measured.
+// Any other failure, such as an upstream that answered 503 or timed out, says nothing about the contract. Callers
+// rethrow it, so the replay fails and runs again on a fresh fork instead of recording it as a revert.
+export function isRevert(err: unknown): boolean {
+  let reverted = false;
+  for (let e: unknown = err; e instanceof Error; e = e.cause) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "number") return code === 3 || (code === -32003 && HALT.test((e as BaseError).details ?? ""));
+    if (e instanceof ExecutionRevertedError || (e instanceof ContractFunctionRevertedError && e.raw !== undefined)) reverted = true;
+  }
+  return reverted;
+}
+
+// The return data of an eth_call, or null when the EVM reverted or halted it.
+export async function tryCall(client: PublicClient, req: CallParameters): Promise<Hex | null> {
+  try {
+    return (await client.call(req)).data ?? "0x";
+  } catch (err) {
+    if (isRevert(err)) return null;
+    throw err;
+  }
+}
+
+// A view read that comes back undefined when the call reverts or its result does not decode.
+export async function readView<T>(client: PublicClient, req: { address: Address; abi: Abi; functionName: string; args?: readonly unknown[]; blockNumber?: bigint }): Promise<T | undefined> {
+  const { address, abi, functionName, args, blockNumber } = req;
+  const data = await tryCall(client, { to: address, data: encodeFunctionData({ abi, functionName, args } as never), blockNumber });
+  if (data === null) return undefined;
+  try {
+    return decodeFunctionResult({ abi, functionName, data } as never) as T;
+  } catch {
+    return undefined;
+  }
+}
+
 async function readProbe(client: PublicClient, p: Probe, blockNumber?: bigint) {
   const { to, data } = probeCall(p);
-  try {
-    const res = await client.call({ to, data, blockNumber });
-    return BigInt(res.data ?? "0x").toString();
-  } catch {
-    return "revert";
-  }
+  const res = await tryCall(client, { to, data, blockNumber });
+  return res === null || res === "0x" ? "revert" : BigInt(res).toString();
 }
 
 // The eth_call a rule operand makes, or null for a constant or an operand that cannot be encoded.
@@ -119,10 +153,16 @@ export async function readOperand(client: PublicClient, o: Operand, blockNumber?
   if ("probe" in o) return readProbe(client, o.probe, blockNumber);
   const fn = parseFn(o.call.fn);
   const args = fn.inputs.map((input, i) => coerceArg(input.type, o.call.args[i] ?? ""));
+  let data: Hex;
   try {
-    const data = encodeFunctionData({ abi: [fn], args });
-    const res = await client.call({ to: o.call.target as Address, data, blockNumber });
-    const out = decodeFunctionResult({ abi: [fn], data: res.data ?? "0x" });
+    data = encodeFunctionData({ abi: [fn], args });
+  } catch {
+    return "revert";
+  }
+  const res = await tryCall(client, { to: o.call.target as Address, data, blockNumber });
+  if (res === null) return "revert";
+  try {
+    const out = decodeFunctionResult({ abi: [fn], data: res });
     return toBig(Array.isArray(out) ? out[0] : out).toString();
   } catch {
     return "revert";

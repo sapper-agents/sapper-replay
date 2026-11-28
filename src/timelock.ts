@@ -1,6 +1,7 @@
 import { encodeAbiParameters, encodeFunctionData, keccak256, parseAbi, toBytes, toHex, zeroAddress, type Address, type Hex } from "viem";
 import type { Setup } from "./bundle";
 import { mined, type Fork } from "./anvil";
+import { readView } from "./rules";
 
 // OpenZeppelin TimelockController (v4.9 and v5). Older releases lack CallSalt and CANCELLER_ROLE;
 // nothing here depends on either being present.
@@ -47,11 +48,7 @@ export function operationIds(s: Setup) {
 export const cancelCalldata = (operationId: Hex) => encodeFunctionData({ abi: timelockAbi, functionName: "cancel", args: [operationId] });
 
 async function hasRole(fork: Fork, timelock: Address, role: Hex, who: Address, blockNumber?: bigint) {
-  try {
-    return await fork.pub.readContract({ address: timelock, abi: timelockAbi, functionName: "hasRole", args: [role, who], blockNumber });
-  } catch {
-    return false;
-  }
+  return (await readView<boolean>(fork.pub, { address: timelock, abi: timelockAbi, functionName: "hasRole", args: [role, who], blockNumber })) ?? false;
 }
 
 // Roles an account holds on the timelock. A holder could queue, execute or cancel operations
@@ -71,16 +68,19 @@ export type SetupResult = SetupApplied | { ok: false; reason: string };
 // at the pinned block is refused, so a setup can only apply what the timelock's proposers queued.
 export async function applySetup(fork: Fork, s: Setup, attacker: Address, receiptMs = 600_000): Promise<SetupResult> {
   const at = BigInt(fork.base);
-  const read = <T,>(functionName: "isOperationPending" | "getTimestamp" | "isOperationDone", args: readonly [Hex], blockNumber?: bigint) =>
+  const read = <T,>(functionName: "getTimestamp" | "isOperationDone", args: readonly [Hex], blockNumber?: bigint) =>
     fork.pub.readContract({ address: s.timelock, abi: timelockAbi, functionName, args, blockNumber }) as Promise<T>;
 
   const ids = operationIds(s);
   let operationId: Hex | null = null;
-  try {
-    if (ids.single && (await read<boolean>("isOperationPending", [ids.single], at))) operationId = ids.single;
-    else if (await read<boolean>("isOperationPending", [ids.batch], at)) operationId = ids.batch;
-  } catch {
-    return { ok: false, reason: "setup timelock is not a TimelockController" };
+  for (const id of [ids.single, ids.batch]) {
+    if (!id) continue;
+    const pending = await readView<boolean>(fork.pub, { address: s.timelock, abi: timelockAbi, functionName: "isOperationPending", args: [id], blockNumber: at });
+    if (pending === undefined) return { ok: false, reason: "setup timelock is not a TimelockController" };
+    if (pending) {
+      operationId = id;
+      break;
+    }
   }
   if (!operationId) return { ok: false, reason: "setup does not match an operation pending on the timelock at the pinned block" };
   const batch = operationId === ids.batch;
