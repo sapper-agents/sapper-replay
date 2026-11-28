@@ -47,10 +47,10 @@ When a finding on your contract is confirmed, Sapper seals a private disclosure 
 
 | Version | Replays findings for | Bundles |
 |---|---|---|
-| [`v0.1.0`](https://github.com/sapper-agents/sapper-replay/tree/v0.1.0) | Sapper on Robinhood Chain today | version 1 |
-| `main` (0.2.0) | the Elysium release of Sapper | versions 1 and 2 |
+| [`v0.1.0`](https://github.com/sapper-agents/sapper-replay/tree/v0.1.0) | Sapper on Robinhood Chain, until 29 November 2026 | version 1 |
+| [`v0.2.0`](https://github.com/sapper-agents/sapper-replay/tree/v0.2.0) | Sapper on Elysium, from 29 November 2026 | versions 1 and 2 |
 
-### A finding on Robinhood Chain today
+### A finding from Robinhood Chain (v0.1.0)
 
 ```sh
 git checkout v0.1.0 && bun install
@@ -65,7 +65,7 @@ bun src/cli.ts replay --bundle bundle.json --rules rules.json --rpc <archive rpc
 
 `git checkout main && bun install` returns to the current engine.
 
-### A finding from the Elysium release on
+### A finding on Elysium (v0.2.0)
 
 ```sh
 bun src/cli.ts hash --bundle bundle.json
