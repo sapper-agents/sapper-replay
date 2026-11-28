@@ -3,7 +3,8 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { encodeDeployData, encodeFunctionData, getContractAddress, parseEther, type Address } from "viem";
 import type { Bundle } from "../src/bundle";
 import { fork } from "../src/anvil";
-import { replay, resultHash } from "../src/replay";
+import { canonicalRules, replay, resultHash } from "../src/replay";
+import type { Rule } from "../src/rules";
 import { seed, type Scenario } from "./scenarios";
 import { artifact, CHAIN_ID, KEYS, startChain, type Chain } from "./chain";
 
@@ -20,11 +21,11 @@ afterAll(() => chain.stop());
 
 const fresh = () => privateKeyToAccount(generatePrivateKey()).address.toLowerCase() as Address;
 
-async function run(s: Scenario, attacker: Address, calls?: Bundle["calls"]) {
+async function run(s: Scenario, attacker: Address, calls?: Bundle["calls"], tokens: string[] = s.watchTokens) {
   const b: Bundle = { version: 1, chainId: CHAIN_ID, target: s.target, forkBlock: block, attacker, calls: calls ?? (await s.exploit(attacker)), claim: s.claim as Bundle["claim"] };
   const f = await fork({ upstream: chain.url, block, chainId: CHAIN_ID });
   try {
-    return await replay(f, b, s.rules, s.watchTokens);
+    return await replay(f, b, s.rules, tokens);
   } finally {
     await f.stop();
   }
@@ -50,6 +51,21 @@ describe("seeded bugs", () => {
     const calls = await s.exploit(attacker);
     const [a, b] = [await run(s, attacker, calls), await run(s, attacker, calls)];
     expect(resultHash(a)).toBe(resultHash(b));
+  }, 60_000);
+
+  test("the order of rules and watched tokens does not change the result", async () => {
+    const s = scenarios.find((x) => x.name === "arbitrary call")!;
+    const other = scenarios.find((x) => x.name === "spot price oracle")!.watchTokens[0]!;
+    const extra: Rule = { id: "always", description: "a rule that always holds", lhs: { const: "1" }, op: "==", rhs: { const: "1" } };
+    const attacker = fresh();
+    const calls = await s.exploit(attacker);
+    const ab = await run({ ...s, rules: [s.rules[0]!, extra] }, attacker, calls, [s.watchTokens[0]!, other]);
+    const ba = await run({ ...s, rules: [extra, s.rules[0]!] }, attacker, calls, [` ${other.toUpperCase().replace("0X", "0x")} `, s.watchTokens[0]!, other]);
+    expect(ab.confirmed).toBe(true);
+    expect(resultHash(ab)).toBe(resultHash(ba));
+    expect(ab.balances.map((x) => x.token)).toEqual(["eth", ...[s.watchTokens[0]!, other].sort()]);
+    expect(ab.rules.map((r) => r.id)).toEqual(canonicalRules([s.rules[0]!, extra]).map((r) => r.id));
+    await expect(run(s, attacker, calls, [s.watchTokens[0]!, "not-an-address"])).rejects.toThrow('watched token "not-an-address" is not an address');
   }, 60_000);
 
   test("a privileged or used account cannot confirm", async () => {

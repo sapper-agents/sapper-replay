@@ -5,7 +5,7 @@ import { z } from "zod";
 import { bundle as bundleSchema, bundleHash } from "./bundle";
 import { invariantsRoot, rule } from "./rules";
 import { fork } from "./anvil";
-import { passes, replay, resultHash } from "./replay";
+import { passes, replay, resultHash, watchedAssets } from "./replay";
 import { commitmentOf, voteCommitmentOf } from "./commitment";
 import { ballot, rate, rootCause, SEVERITIES, type Prices, type Severity } from "./rubric";
 
@@ -87,11 +87,17 @@ if (rated && !values.prices) fail("--rated needs --prices: the ballot compares t
 const b = await readBundle(values.bundle);
 const rules = await readRules(values.rules);
 const table: Prices | undefined = values.prices ? await read(prices, values.prices, "--prices") : undefined;
+const tokens = values.tokens?.split(",").map((t) => t.trim()).filter(Boolean) ?? [];
+try {
+  watchedAssets(tokens);
+} catch (err) {
+  fail(`--tokens: ${(err as Error).message}`);
+}
 const rpc = values.rpc ?? process.env[`RPC_URL_${b.chainId}`] ?? process.env.RPC_URL ?? fail(`No RPC for chain ${b.chainId}: pass --rpc or set RPC_URL_${b.chainId}.`);
 
 const lab = await fork({ upstream: rpc, block: b.forkBlock, chainId: b.chainId });
 try {
-  const m = await replay(lab, b, rules, values.tokens?.split(",").filter(Boolean) ?? []);
+  const m = await replay(lab, b, rules, tokens);
   const hash = resultHash(m);
   const passed = passes(m);
   const rubric = table ? rate(b, m, rules, table) : undefined;

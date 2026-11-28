@@ -62,7 +62,7 @@ When a finding on your contract is confirmed, Sapper seals a private disclosure 
    bun src/cli.ts replay --bundle bundle.json --rules rules.json --rpc <archive rpc url> --tokens <watched tokens>
    ```
 
-   Pass the watched tokens you registered, comma separated, because their balances are part of the measurement. The `resultHash` in the output equals the `resultHash` the gate recorded when the Checkers reached consensus. The exit code is `0` when the finding reproduces and `2` when it does not.
+   Pass the watched tokens you registered as addresses, comma separated, in any order, because their balances are part of the measurement. The `resultHash` in the output equals the `resultHash` the gate recorded when the Checkers reached consensus. The exit code is `0` when the finding reproduces and `2` when it does not.
 
 The replay runs on a local fork. It sends nothing to the live chain and needs no key.
 
@@ -239,7 +239,7 @@ The measurement records:
 - whether the claim is confirmed, and why;
 - `hypercore`, when the replay reached HyperCore.
 
-Gas price and base fee are zero on the fork. Right after forking, the engine mines one empty block one second after the pinned block and measures from there, and transactions follow at one-second intervals. The measurement is therefore identical on every machine, and the fork works on Arbitrum Orbit chains such as Robinhood Chain, whose headers carry no blob fields. The result hash is the keccak hash of the measurement's canonical JSON. Optional fields are left out when empty, so results without them hash as they did before the fields existed.
+Gas price and base fee are zero on the fork. Right after forking, the engine mines one empty block one second after the pinned block and measures from there, and transactions follow at one-second intervals. The measurement is therefore identical on every machine, and the fork works on Arbitrum Orbit chains such as Robinhood Chain, whose headers carry no blob fields. The measurement lists rules in ascending order of their leaf hash, the value each contributes to the rules root, and assets as `eth` followed by token addresses in ascending order, so the result does not depend on how the rules file or `--tokens` orders them. The result hash is the keccak hash of the measurement's canonical JSON. Optional fields are left out when empty, so results without them hash as they did before the fields existed.
 
 ## HyperCore and `evm_only` (0.2.0)
 

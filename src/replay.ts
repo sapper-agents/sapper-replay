@@ -1,6 +1,6 @@
 import { erc20Abi, getContractAddress, parseAbi, zeroAddress, zeroHash, type Address, type Hex, type Log } from "viem";
 import { ATTACKER_ETH, bundle as bundleSchema, bundleHash, MAX_CALLS, type Bundle } from "./bundle";
-import { evaluate, hashJson, operandCall, readView, type Evaluation, type Rule } from "./rules";
+import { evaluate, hashJson, leaf, operandCall, readView, type Evaluation, type Rule } from "./rules";
 import { mined, type Fork } from "./anvil";
 import { HYPERCORE_CHAINS, isHyperCore, touchedByCall, touchedByTx } from "./hypercore";
 import { applySetup, SETUP_ACCOUNT, timelockRoles } from "./timelock";
@@ -125,6 +125,24 @@ async function minedSince(fork: Fork, pinned: bigint) {
   return hashes;
 }
 
+// The assets a replay measures: ETH, then every watched token and the claimed one as lowercase addresses in
+// ascending order. The measurement lists them in this order, so it does not depend on how the caller listed them.
+export function watchedAssets(watchTokens: string[], claim?: Bundle["claim"]): string[] {
+  const tokens = watchTokens.map((t) => t.trim().toLowerCase()).filter((t) => t !== "eth");
+  const junk = tokens.find((t) => !/^0x[0-9a-f]{40}$/.test(t));
+  if (junk !== undefined) throw new Error(`watched token ${JSON.stringify(junk)} is not an address`);
+  if (claim?.kind === "balance" && claim.token !== "eth") tokens.push(claim.token);
+  return ["eth", ...[...new Set(tokens)].sort()];
+}
+
+// Rules in ascending order of their leaf in the rules root: the order they are seeded, evaluated and measured in.
+export function canonicalRules(rules: Rule[]): Rule[] {
+  return rules
+    .map((r) => [leaf(r), r] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, r]) => r);
+}
+
 export type DeployPlan = { deployer: Address; calls: Bundle["calls"] };
 
 // Runs the deploy calls of a version 2 bundle from its fresh deployer, funded with exactly the ETH those
@@ -145,9 +163,11 @@ export async function deploy(fork: Fork, plan: DeployPlan) {
 
 // Replays a bundle on a fork that is still at its pinned block. The fork is consumed: callers
 // that need to try again start a new fork (or revert to a snapshot) so every replay begins clean.
-export async function replay(fork: Fork, raw: Bundle, rules: Rule[], watchTokens: string[] = []): Promise<Measurement> {
+export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTokens: string[] = []): Promise<Measurement> {
   const b = bundleSchema.parse(raw);
   const hash = bundleHash(b);
+  const rules = canonicalRules(declared);
+  const tokens = watchedAssets(watchTokens, b.claim);
   const attacker = b.attacker as Address;
   if (fork.block !== b.forkBlock) throw new Error(`fork is pinned at ${fork.block}, bundle expects ${b.forkBlock}`);
   const pinned = BigInt(fork.base);
@@ -195,8 +215,6 @@ export async function replay(fork: Fork, raw: Bundle, rules: Rule[], watchTokens
     if (!deployed && !setup) await pinClock(fork);
     probes = await prepareProbes(fork, rules, RECEIPT_MS);
   }
-
-  const tokens = [...new Set(["eth", ...watchTokens.map((t) => t.toLowerCase()), ...(b.claim.kind === "balance" ? [b.claim.token] : [])])];
 
   await fork.test.setBalance({ address: attacker, value: ATTACKER_ETH });
   const before = await evaluate(fork.pub, rules);
