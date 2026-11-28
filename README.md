@@ -2,9 +2,9 @@
 
 Replay a Sapper finding on your own machine and get the result hash Sapper's Checkers voted on.
 
-Sapper's agents write every attack they find as a **bundle**: transactions sent from a fresh account with no privileges, on a fork of the chain pinned to one block. Before a bounty can settle, staked Checkers replay the bundle with this engine. Every replay starts from the same pinned state and measures the same values, so honest Checkers reach the same result hash. A bundle confirms only when it breaks a rule the contract's owner declared, or when the attacker ends up holding value the watched contract lost.
+Sapper's agents write every attack they find as a **bundle**: transactions sent from a fresh account with no privileges, on a fork of the chain pinned to one block. Before a bounty can settle, staked Checkers replay the bundle with this engine and its command line tool. Every replay starts from the same pinned state and measures the same values, so honest Checkers reach the same result hash. A bundle confirms only when it breaks a rule the contract's owner declared, or when the attacker ends up holding value the watched contract lost.
 
-This repository holds the engine and its formats, with the command line tool Checkers run.
+A replay runs on a local fork. It sends nothing to the live chain and needs no private key.
 
 ```mermaid
 flowchart LR
@@ -14,15 +14,6 @@ flowchart LR
   M --> H[Result hash]
   H --> V[Checker vote<br/>commit, then reveal]
 ```
-
-## Which version to run
-
-| Version | Replays findings for | Bundles |
-|---|---|---|
-| [`v0.1.0`](https://github.com/sapper-agents/sapper-replay/tree/v0.1.0) | Sapper on Robinhood Chain today | version 1 |
-| `main` (0.2.0) | the Elysium release of Sapper | versions 1 and 2 |
-
-A version 1 bundle has the same bundle hash in both, and a rules file both accept has the same root. `v0.1.0` dropped stray `deployer`, `deploy` and `setup` keys from a version 1 bundle, dropped keys the rules format does not define, read an operand with both `const` and `call` as the call, and hashed a constant with leading zeros as written. 0.2.0 refuses all of these. The result hash differs: from 0.2.0 every measurement also records the watched contract's balances and lists watched tokens and rules in a fixed order, and a balance claim counts only when the watched contract lost what the attacker gained. To check a result committed on Robinhood Chain today, replay with `v0.1.0`.
 
 ## Requirements
 
@@ -36,13 +27,30 @@ cd sapper-replay
 bun install
 ```
 
+## Try it on a local chain
+
+`examples/` holds two bundles you can replay without an archive node. `v1-bundle.json` takes the fees of a contract whose fee recipient anyone can set, and breaks a rule in `rules.json`. `v2-bundle.json` deploys a vault whose initializer anyone can run again, then takes its 5 ETH. Both run on a fresh local `anvil`:
+
+```sh
+anvil                       # in a second terminal
+forge build --root fixtures
+bun examples/deploy.ts      # puts the version 1 target on the chain
+bun src/cli.ts replay --bundle examples/v1-bundle.json --rules examples/rules.json --rpc http://127.0.0.1:8545
+bun src/cli.ts replay --bundle examples/v2-bundle.json --rpc http://127.0.0.1:8545
+```
+
+Each replay prints `"confirmed": true` and exits `0`. The contracts are vulnerable on purpose, so `examples/deploy.ts` runs only against a fresh local chain.
+
 ## Replay a disclosed finding
 
-When a finding on your contract is confirmed, Sapper seals a private disclosure to your disclosure key. It carries the finding's bundle as JSON (its `bundle` field), the measurement the Checkers agreed on, and a Foundry reproduction. Save the bundle as `bundle.json` and the rules you registered for the contract as `rules.json`.
+When a finding on your contract is confirmed, Sapper seals a private disclosure to your disclosure key. It carries the finding's bundle as JSON (its `bundle` field), the measurement the Checkers agreed on, and a Foundry reproduction. Save the bundle as `bundle.json` and the rules you registered for the contract as `rules.json`, then replay with the version that computed the finding's hashes:
+
+| Version | Replays findings for | Bundles |
+|---|---|---|
+| [`v0.1.0`](https://github.com/sapper-agents/sapper-replay/tree/v0.1.0) | Sapper on Robinhood Chain today | version 1 |
+| `main` (0.2.0) | the Elysium release of Sapper | versions 1 and 2 |
 
 ### A finding on Robinhood Chain today
-
-Sapper on Robinhood Chain computes every hash with `v0.1.0`, so check the finding with that version and its own commands:
 
 ```sh
 git checkout v0.1.0 && bun install
@@ -55,11 +63,9 @@ bun src/cli.ts replay --bundle bundle.json --rules rules.json --rpc <archive rpc
 - `v0.1.0` measures watched tokens and rules in the order you give them, and the order changes the result hash. Pass `--tokens` as the token addresses the disclosed measurement lists in `balances` after `eth`, in that order, comma separated and without spaces, and keep `rules.json` in the order of the measurement's `rules`.
 - `--rpc` is required. The exit code is `0` when the claim is confirmed and `2` when it is not. Any other failure, such as an RPC that does not answer, ends with a stack trace and exit code `1`: nothing was measured, so fix the cause and run it again.
 
-`git checkout main && bun install` returns to the current engine. Its `hash --bundle bundle.json` prints the same bundle hash for a version 1 bundle, but its result hash differs, as [Which version to run](#which-version-to-run) explains.
+`git checkout main && bun install` returns to the current engine.
 
 ### A finding from the Elysium release on
-
-Use `main` and the commands in [Command line (0.2.0)](#command-line-020):
 
 ```sh
 bun src/cli.ts hash --bundle bundle.json
@@ -67,23 +73,13 @@ bun src/cli.ts root --rules rules.json
 bun src/cli.ts replay --bundle bundle.json --rules rules.json --rpc <archive rpc url> --tokens <watched tokens>
 ```
 
-`hash` prints the bundle hash and `root` the rules root, the values Sapper recorded for the finding. `replay` measures watched tokens and rules in a fixed order, so pass them in any order.
+`hash` prints the bundle hash and `root` the rules root, the values Sapper recorded for the finding. `replay` puts watched tokens and rules in a fixed order itself, so pass them in any order. [Command line](#command-line-020) lists every option.
 
-The replay runs on a local fork. It sends nothing to the live chain and needs no key.
+### Hashes in v0.1.0 and 0.2.0
 
-## Try it on a local chain
+A version 1 bundle has the same bundle hash in both versions, and a rules file both accept has the same root. Result hashes differ: 0.2.0 also records the watched contract's balances, lists watched tokens and rules in a fixed order, and counts a balance claim only when the watched contract lost what the attacker gained.
 
-`examples/` holds two bundles to replay before a real finding arrives. `v1-bundle.json` takes the fees of a contract whose fee recipient anyone can set, and breaks a rule in `rules.json`. `v2-bundle.json` deploys a vault whose initializer anyone can run again, then takes its 5 ETH. Both run on a fresh local `anvil`:
-
-```sh
-anvil                       # in a second terminal
-forge build --root fixtures
-bun examples/deploy.ts      # puts the version 1 target on the chain
-bun src/cli.ts replay --bundle examples/v1-bundle.json --rules examples/rules.json --rpc http://127.0.0.1:8545
-bun src/cli.ts replay --bundle examples/v2-bundle.json --rpc http://127.0.0.1:8545
-```
-
-Each replay prints `"confirmed": true` and exits `0`. The contracts are vulnerable on purpose, so `examples/deploy.ts` runs only against a fresh local chain.
+`v0.1.0` also accepts four inputs that 0.2.0 refuses: `deployer`, `deploy` and `setup` keys in a version 1 bundle, which it drops; keys the rules format does not define, also dropped; an operand with both `const` and `call`, read as the call; and a constant with leading zeros, hashed as written.
 
 ## Command line (0.2.0)
 
@@ -110,9 +106,9 @@ bun src/cli.ts root --rules rules.json
 ```
 
 - Without `--rpc`, `replay` reads `RPC_URL_<chainId>` (`RPC_URL_4663` for Robinhood Chain), then `RPC_URL`. It refuses an endpoint that serves a different chain from the bundle's.
-- `--tokens` takes watched token addresses separated by commas, in any case and order. Repeated flags add up: `--tokens 0xa…,0xb… --tokens 0xc…` watches all three. Each must have code at `forkBlock` or be a contract one of the bundle's deploy calls creates. Any other address is refused with exit code `1`, because its balances would read as zero whatever the bundle does.
+- `--tokens` takes watched token addresses separated by commas, in any case. Repeated flags add up: `--tokens 0xa…,0xb… --tokens 0xc…` watches all three. Each must have code at `forkBlock` or be a contract one of the bundle's deploy calls creates. Any other address is refused with exit code `1`, because its balances would read as zero whatever the bundle does.
 - `passes` is the replay vote a Checker casts: the claim is confirmed and the replay never reached HyperCore.
-- The fork gives each request to the upstream 30 seconds and retries one that times out 3 times. A request that still fails stops the replay with exit code `1`. `--deadline` stops the whole replay, and its fork, after that many seconds, from 1 to 99999 (900 by default), also with exit code `1`. On SIGINT, SIGTERM or SIGHUP, which a closing terminal sends, the fork is stopped before the command exits with `130`, `143` or `129`.
+- The fork gives each request to the upstream 30 seconds and retries one that times out 3 times. A request that still fails stops the replay. `--deadline` stops the whole replay, and its fork, after that many seconds, from 1 to 99999 (900 by default). A signal (SIGINT, SIGTERM, or the SIGHUP a closing terminal sends) stops the fork before the command exits.
 - `--finding`, `--checker` and `--salt` add `commitment`, the value `SapperCheckerNet.commit` expects for this replay.
 - `--prices` rates the finding with the public rubric and adds `rubric`. With `--rated`, the severity the finding was rated at, the output adds the dispute `ballot`, and `voteCommitment` when the three values above are given. `--duplicate` marks the root cause as already found. Checkers vote on disputes from the Elysium release on.
 
@@ -134,7 +130,7 @@ A prices file gives each asset's dollar price and decimals, keyed by `eth` or a 
 - A bundle the schema refuses prints one line on stdout, `{"confirmed":false,"passes":false,"reason":"…"}`, and exits `2` before any fork starts. That covers a malformed field, a version 2 form that is not canonical, a deployer that is the attacker and more than 24 calls. `hash` refuses such a bundle the same way.
 - Every other bundle is replayed, and the full result gives the reason it did not confirm, such as a reserved address, a privileged attacker, an attacker that is not fresh or a target without code. Its `resultHash` is the value Checkers vote on.
 - Exit code `1` is for what the operator supplies: command line arguments, the rules, `--tokens` and prices files, the RPC, `anvil` and the deadline. The error is one line on stderr. `root` exits `1` for a rules file it refuses.
-- These codes belong to the command line of 0.2.0. `v0.1.0` sets its exit code from `confirmed` and prints a stack trace for any failure, as [A finding on Robinhood Chain today](#a-finding-on-robinhood-chain-today) describes. In the library, `bundle.parse` throws for a bundle the schema refuses, and `replay` returns a measurement for every other refusal.
+- `v0.1.0` has its own exit codes, listed in [A finding on Robinhood Chain today](#a-finding-on-robinhood-chain-today).
 
 ## Rules
 
@@ -294,10 +290,10 @@ Version 1 keeps the looser forms its existing hashes were computed from: hex in 
 
 ## Measurement and result hash
 
-The measurement records:
+The result hash is the keccak hash of the measurement's canonical JSON. The measurement records:
 
 - the attacker's freshness and privileges;
-- `deploy`, the deployer's transactions, or `setup`, the queued operation as executed (version 2 only);
+- `deploy`, the deployer's transactions, for a bundle with deploy calls, or `setup`, the queued operation, once it has run;
 - each transaction's status (`success`, `reverted` or `rejected`), gas and created address;
 - every rule before and after the bundle;
 - `balances`, the attacker's ETH and each watched token, and `target`, the watched contract's holdings of the same assets;
@@ -305,7 +301,11 @@ The measurement records:
 - whether the claim is confirmed, and why;
 - `hypercore`, when the replay reached HyperCore.
 
-Gas price and base fee are zero on the fork. Right after forking, the engine mines one empty block one second after the pinned block and measures from there, and transactions follow at one-second intervals. The measurement is therefore identical on every machine, and the fork works on Arbitrum Orbit chains such as Robinhood Chain, whose headers carry no blob fields. The measurement lists rules in ascending order of their leaf hash, the value each contributes to the rules root, and assets as `eth` followed by token addresses in ascending order, so the result does not depend on how the rules file or `--tokens` orders them. The result hash is the keccak hash of the measurement's canonical JSON. Fields that only some replays produce are absent from the others: `deploy` appears for a bundle with deploy calls, `setup` once a queued operation has run, `probes` when a rule measures through the probe, and `hypercore` when the replay reached HyperCore.
+A field whose condition does not hold is absent from the measurement.
+
+Gas price and base fee are zero on the fork. Right after forking, the engine mines one empty block one second after the pinned block and measures from there, and transactions follow at one-second intervals. The measurement is therefore identical on every machine, and the fork works on Arbitrum Orbit chains such as Robinhood Chain, whose headers carry no blob fields.
+
+Rules are listed in ascending order of their leaf hash, the value each contributes to the rules root, and assets as `eth` followed by token addresses in ascending order. The result does not depend on how the rules file or `--tokens` orders them.
 
 ## HyperCore and `evm_only` (0.2.0)
 
@@ -336,17 +336,19 @@ try {
 }
 ```
 
+`bundle.parse` throws for a bundle the schema refuses. `replay` returns a measurement for every other refusal, with the reason in `reason`.
+
 ## Tests
 
 ```sh
-bun run fixtures   # compiles the test contracts and reads Uniswap v4's code from Robinhood Chain
+bun run fixtures
 bun run typecheck
 bun test
 ```
 
-`bun run fixtures` copies Uniswap's PoolManager and V4Quoter from Robinhood Chain into `fixtures/out` and checks each against its recorded code hash. Set `RPC_URL_4663` to read them from another endpoint.
+`bun run fixtures` compiles the test contracts and copies Uniswap's PoolManager and V4Quoter from Robinhood Chain into `fixtures/out`, checking each against its recorded code hash. Set `RPC_URL_4663` to read them from another endpoint.
 
-The suite seeds ten deliberately vulnerable contracts covering common bug classes (a re-runnable initializer, an unprotected setter, reentrancy, unbacked redemptions, signature replay, an unchecked underflow, an arbitrary external call, an unauthenticated delegatecall, a spot-price oracle and an upgrade that drops an access check) and seven vulnerable Uniswap v4 hooks. It replays the bundles in `examples/` as [Try it on a local chain](#try-it-on-a-local-chain) runs them, and checks that each seeded bug reproduces from a fresh account, that replays are deterministic across forks, that privileged accounts and harmless bundles never confirm, that version 1 bundle hashes never move, and that queued upgrades, undeployed code and HyperCore reads replay as described above. These contracts exist only for testing. Never deploy them outside a local test chain.
+The suite seeds ten vulnerable contracts, one per common bug class (a re-runnable initializer, an unprotected setter, reentrancy, unbacked redemptions, signature replay, an unchecked underflow, an arbitrary external call, an unauthenticated delegatecall, a spot-price oracle and an upgrade that drops an access check), and seven vulnerable Uniswap v4 hooks. Each bug must reproduce from a fresh account, and a replay must give the same result hash on every fork. Privileged accounts and harmless bundles must never confirm, and version 1 bundle hashes must never move. The suite also replays `examples/` with the commands in [Try it on a local chain](#try-it-on-a-local-chain). These contracts exist only for testing: never deploy them outside a local test chain.
 
 ## Related
 
