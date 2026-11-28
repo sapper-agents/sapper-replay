@@ -123,6 +123,7 @@ test("--help prints the usage and exits 0", async () => {
   const { out, code } = await cli(["--help"]);
   expect(code).toBe(0);
   expect(out).toContain("Usage");
+  expect(out).toContain("RPC_URL_4663 for Robinhood Chain");
 });
 
 // Nothing listens on the RPC given here, so each refusal has to come before the fork starts.

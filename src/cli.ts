@@ -21,7 +21,7 @@ Usage
   sapper-replay root --rules rules.json
 
 The replay forks the bundle's chain at its pinned block, so the RPC must serve historical state for that chain.
-Without --rpc it reads RPC_URL_<chainId> (RPC_URL_8453 for Base, for example), then RPC_URL.
+Without --rpc it reads RPC_URL_<chainId> (RPC_URL_4663 for Robinhood Chain), then RPC_URL.
 
 --tokens takes watched token addresses separated by commas, and repeated flags add up.
 --prices rates the finding with the public rubric. --rated adds the dispute ballot for a finding rated at that
