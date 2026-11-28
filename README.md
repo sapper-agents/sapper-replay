@@ -130,7 +130,7 @@ A prices file gives each asset's dollar price and decimals, keyed by `eth` or a 
 - A bundle the schema refuses prints one line on stdout, `{"confirmed":false,"passes":false,"reason":"…"}`, and exits `2` before any fork starts. That covers a malformed field, a version 2 form that is not canonical, a deployer that is the attacker and more than 24 calls. `hash` refuses such a bundle the same way.
 - Every other bundle is replayed, and the full result gives the reason it did not confirm, such as a reserved address, a privileged attacker, an attacker that is not fresh or a target without code. Its `resultHash` is the value Checkers vote on.
 - Exit code `1` is for what the operator supplies: command line arguments, the rules, `--tokens` and prices files, the RPC, `anvil` and the deadline. The error is one line on stderr. `root` exits `1` for a rules file it refuses.
-- `v0.1.0` has its own exit codes, listed in [A finding on Robinhood Chain today](#a-finding-on-robinhood-chain-today).
+- `v0.1.0` has its own exit codes, listed in [A finding from Robinhood Chain (v0.1.0)](#a-finding-from-robinhood-chain-v010).
 
 ## Rules
 
