@@ -80,6 +80,14 @@ test("hash and root print what goes on chain", async () => {
   expect((await cli(["root", "--rules", join(dir, "rules.json")])).out.trim()).toBe(invariantsRoot(s.rules));
 });
 
+test("a refused rules file is reported as the rules, never as a bundle", async () => {
+  const path = join(dir, "wrapped-rules.json");
+  await Bun.write(path, JSON.stringify({ rules: s.rules }));
+  const { err, code } = await cli(["root", "--rules", path]);
+  expect(code).toBe(1);
+  expect(err.trim()).toBe("--rules: Invalid input: expected array, received object");
+});
+
 test("replay finds its RPC from RPC_URL_<chainId> and prints both commitments", async () => {
   const finding = `0x${"ab".repeat(32)}` as const, salt = `0x${"cd".repeat(32)}` as const;
   const checker = "0x00000000000000000000000000000000000000c1" as const;

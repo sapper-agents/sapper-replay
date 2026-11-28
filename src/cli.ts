@@ -70,7 +70,7 @@ async function read<S extends z.ZodType>(schema: S, path: string | undefined, fl
   const file = Bun.file(path);
   if (!(await file.exists())) return fail(`${flag}: no file at ${path}`);
   const parsed = schema.safeParse(await file.json().catch(() => fail(`${flag}: ${path} is not JSON`)));
-  if (!parsed.success) return fail(`${flag}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "bundle"} ${i.message}`).join("; ")}`);
+  if (!parsed.success) return fail(`${flag}: ${parsed.error.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(" ")).join("; ")}`);
   return parsed.data;
 }
 
