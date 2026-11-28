@@ -12,7 +12,7 @@ export const PROBE_OPERATOR = "0x5a99e70000000000000000000000000000000000" as Ad
 export const TEST_TOKEN = "0x5a99e70000000000000000000000000000000002" as Address;
 export const PROBE_LIQUIDITY = "1000000000000000";
 
-const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
+const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "is not an address");
 
 export const poolKey = z.object({
   currency0: addr,
@@ -32,10 +32,10 @@ export const probeOperand = z.strictObject({
     measure: z.enum(MEASURES),
     manager: addr,
     pool: z.strictObject(poolKey.shape),
-    hookData: z.string().regex(/^0x([0-9a-fA-F]{2})*$/).default("0x"),
+    hookData: z.string().regex(/^0x([0-9a-fA-F]{2})*$/, "is not 0x-prefixed hex bytes").default("0x"),
     quoter: addr.optional(),
     feeBps: z.number().int().min(0).max(10_000).optional(),
-    liquidity: z.string().regex(/^[1-9]\d{0,37}$/).default(PROBE_LIQUIDITY),
+    liquidity: z.string().regex(/^[1-9]\d{0,37}$/, "is not a positive integer of at most 38 digits").default(PROBE_LIQUIDITY),
   }),
 });
 

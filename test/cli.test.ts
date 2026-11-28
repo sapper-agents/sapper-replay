@@ -120,11 +120,13 @@ test("bad commitment and ballot arguments are refused before forking, in one lin
   const hex = `0x${"ab".repeat(32)}`, checker = "0x00000000000000000000000000000000000000c1";
   const replayWith = (...args: string[]) => cli(["replay", "--bundle", join(dir, "bundle.json"), "--rpc", "http://127.0.0.1:9", ...args]);
   const cases: [string[], string][] = [
-    [["--finding", hex], "--finding, --checker and --salt go together"],
-    [["--finding", "0x12", "--checker", checker, "--salt", hex], "--finding must be 32 bytes of hex"],
-    [["--finding", hex, "--checker", checker, "--salt", "nothex"], "--salt must be 32 bytes of hex"],
-    [["--finding", hex, "--checker", "0x1", "--salt", hex], "--checker must be an address"],
-    [["--duplicate"], "--duplicate needs --rated"],
+    [["--finding", hex], "--checker and --salt are missing; --finding, --checker and --salt go together"],
+    [["--finding", hex, "--checker", checker], "--salt is missing; --finding, --checker and --salt go together"],
+    [["--finding", "0x12", "--checker", checker, "--salt", hex], "--finding is not 32 bytes of hex"],
+    [["--finding", hex, "--checker", checker, "--salt", "nothex"], "--salt is not 32 bytes of hex"],
+    [["--finding", hex, "--checker", "0x1", "--salt", hex], "--checker is not an address"],
+    [["--duplicate"], "--duplicate is set without --rated"],
+    [["--rated", "Info", "--prices", "prices.json"], "--rated Info is not one of Critical, High, Medium, Low"],
     [["--tokens", "0x01,junk"], '--tokens: watched token "0x01" is not an address'],
     [["--bogus"], "Unknown option '--bogus'"],
   ];

@@ -66,7 +66,7 @@ const { values, positionals } = (() => {
 })();
 
 async function read<S extends z.ZodType>(schema: S, path: string | undefined, flag: string): Promise<z.output<S>> {
-  if (!path) return fail(`${flag} is required (see sapper-replay --help)`);
+  if (!path) return fail(`${flag} is missing (see sapper-replay --help)`);
   const file = Bun.file(path);
   if (!(await file.exists())) return fail(`${flag}: no file at ${path}`);
   const parsed = schema.safeParse(await file.json().catch(() => fail(`${flag}: ${path} is not JSON`)));
@@ -100,15 +100,16 @@ if (command === "hash") {
 if (command !== "replay") fail(`unknown command ${JSON.stringify(command)} (see sapper-replay --help)`);
 
 const rated = values.rated as Severity | undefined;
-if (rated && !SEVERITIES.includes(rated)) fail(`--rated is one of ${SEVERITIES.join(", ")}`);
-if (rated && !values.prices) fail("--rated needs --prices: the ballot compares the rating with the rubric's");
-if (values.duplicate && !rated) fail("--duplicate needs --rated: it marks the rated finding's root cause as already found");
+if (rated && !SEVERITIES.includes(rated)) fail(`--rated ${rated} is not one of ${SEVERITIES.join(", ")}`);
+if (rated && !values.prices) fail("--rated is set without --prices, and the ballot compares the rating with the rubric's");
+if (values.duplicate && !rated) fail("--duplicate is set without --rated, and it marks the rated finding's root cause as already found");
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/;
 const signing = [values.finding, values.checker, values.salt];
-if (signing.some((v) => v !== undefined) && !signing.every((v) => v !== undefined)) fail("--finding, --checker and --salt go together");
-if (values.finding !== undefined && !BYTES32.test(values.finding)) fail("--finding must be 32 bytes of hex");
-if (values.salt !== undefined && !BYTES32.test(values.salt)) fail("--salt must be 32 bytes of hex");
-if (values.checker !== undefined && !isAddress(values.checker, { strict: false })) fail("--checker must be an address");
+const missing = ["--finding", "--checker", "--salt"].filter((_, i) => signing[i] === undefined);
+if (missing.length > 0 && missing.length < 3) fail(`${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} missing; --finding, --checker and --salt go together`);
+if (values.finding !== undefined && !BYTES32.test(values.finding)) fail("--finding is not 32 bytes of hex");
+if (values.salt !== undefined && !BYTES32.test(values.salt)) fail("--salt is not 32 bytes of hex");
+if (values.checker !== undefined && !isAddress(values.checker, { strict: false })) fail("--checker is not an address");
 const deadline = values.deadline === undefined ? DEADLINE_S : /^[1-9]\d{0,4}$/.test(values.deadline) ? Number(values.deadline) : fail("--deadline is a whole number of seconds, at most 99999");
 
 const b = await readBundle(values.bundle);

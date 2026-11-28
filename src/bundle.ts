@@ -2,10 +2,10 @@ import { maxUint256 } from "viem";
 import { z } from "zod";
 import { hashJson } from "./rules";
 
-const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform((a) => a.toLowerCase() as `0x${string}`);
-const hex = z.string().regex(/^0x([0-9a-fA-F]{2})*$/) as z.ZodType<`0x${string}`>;
-const word = z.string().regex(/^0x[0-9a-fA-F]{64}$/).transform((w) => w.toLowerCase() as `0x${string}`);
-const uint = z.string().regex(/^\d+$/).refine((v) => BigInt(v) <= maxUint256, "must fit in a uint256");
+const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "is not an address").transform((a) => a.toLowerCase() as `0x${string}`);
+const hex = z.string().regex(/^0x([0-9a-fA-F]{2})*$/, "is not 0x-prefixed hex bytes") as z.ZodType<`0x${string}`>;
+const word = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "is not 32 bytes of hex").transform((w) => w.toLowerCase() as `0x${string}`);
+const uint = z.string().regex(/^\d+$/, "is not a decimal integer").refine((v) => BigInt(v) <= maxUint256, "does not fit in a uint256");
 
 // Version 1 drops keys it does not define, as it always has, so its bundle hashes never move. Version 2 refuses them,
 // so a key one engine reads and another drops can never make the same bundle hash replay two ways.
@@ -17,7 +17,9 @@ const callOf = (object: Strictness) =>
     create: hex.optional(),
     data: hex.default("0x"),
     value: uint.default("0"),
-  }).refine((c) => Boolean(c.to) !== Boolean(c.create), "a call has exactly one of `to` or `create`");
+  }).superRefine((c, ctx) => {
+    if (Boolean(c.to) === Boolean(c.create)) ctx.addIssue({ code: "custom", message: `has ${c.to ? "both `to` and `create`" : "neither `to` nor `create`"}; a call has exactly one of them` });
+  });
 
 const claimOf = (object: Strictness) =>
   z.discriminatedUnion("kind", [
@@ -48,7 +50,10 @@ const setupOf = (object: Strictness) =>
     predecessor: word,
     salt: word,
     executor: addr.optional(),
-  }).refine((s) => s.targets.length === s.values.length && s.targets.length === s.payloads.length, "setup targets, values and payloads have the same length");
+  }).superRefine((s, ctx) => {
+    const [t, v, p] = [s.targets.length, s.values.length, s.payloads.length];
+    if (t !== v || t !== p) ctx.addIssue({ code: "custom", message: `has targets, values and payloads of different lengths (${t}, ${v} and ${p}); each queued call needs one of each` });
+  });
 
 export const setup = setupOf(z.object);
 
@@ -65,14 +70,14 @@ const DECIMAL = /^(0|[1-9]\d*)$/;
 function canonicalV2(b: { version: number; calls: BundleCall[]; deploy?: BundleCall[]; setup?: Setup }, ctx: z.RefinementCtx) {
   if (b.version !== 2) return;
   const lower = (value: string, path: (string | number)[]) => {
-    if (value !== value.toLowerCase()) ctx.addIssue({ code: "custom", path, message: "is lowercase hex in version 2" });
+    if (value !== value.toLowerCase()) ctx.addIssue({ code: "custom", path, message: "has uppercase hex; version 2 needs lowercase" });
   };
   const decimal = (value: string, path: (string | number)[]) => {
-    if (!DECIMAL.test(value)) ctx.addIssue({ code: "custom", path, message: "has no leading zeros in version 2" });
+    if (!DECIMAL.test(value)) ctx.addIssue({ code: "custom", path, message: "has leading zeros; version 2 needs none" });
   };
   for (const key of ["deploy", "calls"] as const) {
     (b[key] ?? []).forEach((c, i) => {
-      if (c.create && c.data !== "0x") ctx.addIssue({ code: "custom", path: [key, i, "data"], message: "is empty on a create call in version 2" });
+      if (c.create && c.data !== "0x") ctx.addIssue({ code: "custom", path: [key, i, "data"], message: "is not empty on a create call; version 2 needs constructor arguments appended to `create`" });
       if (c.create) lower(c.create, [key, i, "create"]);
       lower(c.data, [key, i, "data"]);
       decimal(c.value, [key, i, "value"]);
@@ -98,10 +103,15 @@ const versionOf = (version: 1 | 2, object: Strictness) =>
 
 export const bundle = z
   .discriminatedUnion("version", [versionOf(1, z.object), versionOf(2, z.strictObject)])
-  .refine((b) => Boolean(b.deployer) === Boolean(b.deploy), "deploy calls come with their deployer, and a deployer with deploy calls")
-  .refine((b) => !(b.deploy && b.setup), "a bundle deploys new code or applies a queued operation, not both")
-  .refine((b) => (b.version === 2) === Boolean(b.deploy || b.setup), "version 2 has deploy calls or a setup; version 1 has neither")
-  .refine((b) => b.deployer !== b.attacker, "the deployer and the attacker are different accounts")
+  .superRefine((b, ctx) => {
+    const refuse = (message: string) => ctx.addIssue({ code: "custom", message });
+    if (b.deployer && !b.deploy) refuse("the bundle has a deployer but no deploy calls; they go together");
+    if (b.deploy && !b.deployer) refuse("the bundle has deploy calls but no deployer; they go together");
+    if (b.deploy && b.setup) refuse("the bundle has both deploy calls and a setup; it can have one or the other");
+    if (b.version === 1 && (b.deploy || b.setup)) refuse("the bundle is version 1 but has deploy calls or a setup, which need version 2");
+    if (b.version === 2 && !b.deploy && !b.setup) refuse("the bundle is version 2 but has neither deploy calls nor a setup; without them it is version 1");
+    if (b.deployer && b.deployer === b.attacker) refuse("the deployer and the attacker are the same account; they must differ");
+  })
   .superRefine(canonicalV2);
 
 export type Bundle = z.infer<typeof bundle>;

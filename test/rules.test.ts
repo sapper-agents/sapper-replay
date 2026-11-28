@@ -51,8 +51,8 @@ test("a rule's call must encode: one return value, one value per input, each of 
   expect(refused(call("balanceOf(address) view returns (uint256)", [T]))).toBeUndefined();
   expect(refused(call(" totalAssets() view returns (uint256) ", []))).toBeUndefined();
   expect(refused(call("check(bool,int8,bytes32) view returns (bool)", ["false", "-128", `0x${"00".repeat(32)}`]))).toBeUndefined();
-  expect(refused(call("not a function sig", []))).toEqual(["lhs.call.fn must be a function signature that returns exactly one value"]);
-  expect(refused(call("pair() view returns (uint256, uint256)", []))).toEqual(["lhs.call.fn must be a function signature that returns exactly one value"]);
+  expect(refused(call("not a function sig", []))).toEqual(["lhs.call.fn is not a function signature that returns exactly one value"]);
+  expect(refused(call("pair() view returns (uint256, uint256)", []))).toEqual(["lhs.call.fn is not a function signature that returns exactly one value"]);
   expect(refused(call("balanceOf(address) view returns (uint256)", []))).toEqual(["lhs.call.args has 0 values, the function takes 1"]);
   expect(refused(call("totalAssets() view returns (uint256)", ["1"]))).toEqual(["lhs.call.args has 1 values, the function takes 0"]);
   expect(refused(call("vals(uint256) view returns (uint256)", ["abc"]))).toEqual(["lhs.call.args.0 is not a valid uint256"]);

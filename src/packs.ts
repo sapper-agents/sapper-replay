@@ -59,7 +59,7 @@ export function expandPack(raw: PackInput, target: Address, chainId: number): { 
   if (!v4) return { error: `Uniswap v4 hook checks are available on ${V4_CHAINS.map((id) => CHAIN_NAMES[id]).join(" and ")}.` };
   const pool = input.pool ? { ...input.pool, currency0: input.pool.currency0.toLowerCase(), currency1: input.pool.currency1.toLowerCase(), hooks: input.pool.hooks.toLowerCase() } : testPool(target);
   if (pool.hooks !== target.toLowerCase()) return { error: "The pool key names a different hook. Register the hook contract the pool uses." };
-  if (BigInt(pool.currency0) >= BigInt(pool.currency1)) return { error: "In a pool key, currency0 must be the lower address." };
+  if (BigInt(pool.currency0) >= BigInt(pool.currency1)) return { error: "In this pool key currency0 is not the lower address. Uniswap v4 sorts the two currencies." };
 
   const probe = (measure: Probe["measure"], extra: Partial<Probe> = {}) => ({
     probe: { kind: "uniswap-v4" as const, measure, manager: v4.manager, pool, hookData: input.hookData.toLowerCase(), liquidity: "1000000000000000", ...extra },

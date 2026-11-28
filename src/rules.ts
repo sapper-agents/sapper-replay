@@ -2,15 +2,15 @@ import { ContractFunctionRevertedError, decodeFunctionResult, encodeAbiParameter
 import { z } from "zod";
 import { normalizeProbe, probeCall, probeOperand, type Probe } from "./probe";
 
-const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
+const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "is not an address");
 
 // An operand is exactly one of a call, a constant or a probe, and carries nothing else. A key the schema dropped instead
 // of refusing would let two spellings of one rule hash to different leaves.
 const KINDS = ["const", "call", "probe"];
 const operand = z.union(
   [
-    z.strictObject({ call: z.strictObject({ target: addr, fn: z.string().min(10), args: z.array(z.string()).default([]) }) }),
-    z.strictObject({ const: z.string().regex(/^-?\d+$/) }),
+    z.strictObject({ call: z.strictObject({ target: addr, fn: z.string().min(10, "is too short to be a function signature"), args: z.array(z.string()).default([]) }) }),
+    z.strictObject({ const: z.string().regex(/^-?\d+$/, "is not a decimal integer") }),
     probeOperand,
   ],
   {
@@ -29,7 +29,7 @@ function checkCall(c: { fn: string; args: string[] }, path: (string | number)[],
   try {
     fn = parseFn(c.fn);
   } catch {
-    ctx.addIssue({ code: "custom", path: [...path, "fn"], message: "must be a function signature that returns exactly one value" });
+    ctx.addIssue({ code: "custom", path: [...path, "fn"], message: "is not a function signature that returns exactly one value" });
     return;
   }
   if (c.args.length !== fn.inputs.length) {
@@ -53,7 +53,7 @@ function coerces(input: AbiParameter, raw: string) {
 
 export const rule = z
   .strictObject({
-    id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/),
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/, "is not 2 to 64 lowercase letters, digits and hyphens, starting with a letter or digit"),
     description: z.string().min(4).max(240),
     lhs: operand,
     op: z.enum(["==", "!=", ">=", "<=", ">", "<"]),

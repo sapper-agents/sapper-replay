@@ -67,7 +67,7 @@ test("only anvil from Foundry v1.8.1 runs replays", async () => {
   try {
     const older = join(dir, "anvil-older");
     await writeFile(older, "#!/bin/sh\necho 'anvil Version: 1.7.0'\n", { mode: 0o755 });
-    await expect(assertAnvil(older)).rejects.toThrow(`replays need anvil from Foundry v1.8.1, because result hashes depend on the Foundry release, and ${older} is version 1.7.0`);
+    await expect(assertAnvil(older)).rejects.toThrow(`${older} is anvil 1.7.0, and replays need anvil from Foundry v1.8.1 because result hashes depend on the Foundry release`);
     await expect(assertAnvil(join(dir, "missing"))).rejects.toThrow("is not an anvil that runs");
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -43,7 +43,7 @@ export function assertAnvil(bin = process.env.ANVIL_BIN ?? "anvil"): Promise<voi
       .catch(() => undefined)
       .then((found) => {
         if (found === ANVIL_VERSION || found === `${ANVIL_VERSION}-stable`) return;
-        throw new Error(`replays need anvil from Foundry v${ANVIL_VERSION}, because result hashes depend on the Foundry release, and ${bin} is ${found ? `version ${found}` : "not an anvil that runs"}`);
+        throw new Error(`${bin} is ${found ? `anvil ${found}` : "not an anvil that runs"}, and replays need anvil from Foundry v${ANVIL_VERSION} because result hashes depend on the Foundry release`);
       });
     checked.set(bin, check);
   }
