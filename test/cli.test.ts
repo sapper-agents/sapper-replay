@@ -2,13 +2,13 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Address } from "viem";
+import { encodeDeployData, getContractAddress, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bundleHash, type Bundle } from "../src/bundle";
 import { commitmentOf, voteCommitmentOf } from "../src/commitment";
 import { invariantsRoot } from "../src/rules";
 import { seed, type Scenario } from "./scenarios";
-import { CHAIN_ID, startChain, type Chain } from "./chain";
+import { artifact, CHAIN_ID, startChain, type Chain } from "./chain";
 
 let chain: Chain;
 let dir: string;
@@ -178,6 +178,20 @@ test("repeated --tokens flags add up", async () => {
   const [one, two, three] = tokens;
   const { out } = await cli(["replay", "--bundle", join(dir, "bundle.json"), "--tokens", `${one},${two}`, "--tokens", three!], { RPC_URL: chain.url });
   expect(JSON.parse(out).measurement.balances.map((x: { token: string }) => x.token)).toEqual(["eth", ...[one, two, three].sort()]);
+}, 60_000);
+
+test("a watched token needs code at the pinned block, unless the deploy calls create it", async () => {
+  const eoa = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
+  const refused = await cli(["replay", "--bundle", join(dir, "bundle.json"), "--tokens", `${tokens[0]},${eoa}`], { RPC_URL: chain.url });
+  expect({ code: refused.code, err: refused.err.trim() }).toEqual({ code: 1, err: `--tokens: ${eoa} has no code at block ${b.forkBlock}, so it is not a token` });
+
+  const token = await artifact("Token.sol", "Token");
+  const deployer = privateKeyToAccount(generatePrivateKey()).address.toLowerCase() as Address;
+  const created = getContractAddress({ from: deployer, nonce: 0n }).toLowerCase();
+  const path = join(dir, "deploys-token.json");
+  await Bun.write(path, JSON.stringify({ ...b, version: 2, deployer, deploy: [{ create: encodeDeployData({ abi: token.abi, bytecode: token.bytecode.object }) }] }));
+  const { out } = await cli(["replay", "--bundle", path, "--tokens", created], { RPC_URL: chain.url });
+  expect(JSON.parse(out).measurement.balances.map((x: { token: string }) => x.token)).toEqual(["eth", created]);
 }, 60_000);
 
 test("a call the node rejects is measured and exits 2", async () => {

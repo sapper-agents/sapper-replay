@@ -94,7 +94,7 @@ bun src/cli.ts root --rules rules.json
 ```
 
 - Without `--rpc`, `replay` reads `RPC_URL_<chainId>` (`RPC_URL_4663` for Robinhood Chain), then `RPC_URL`. It refuses an endpoint that serves a different chain from the bundle's.
-- `--tokens` takes watched token addresses separated by commas, in any case and order. Repeated flags add up: `--tokens 0xa…,0xb… --tokens 0xc…` watches all three.
+- `--tokens` takes watched token addresses separated by commas, in any case and order. Repeated flags add up: `--tokens 0xa…,0xb… --tokens 0xc…` watches all three. Each must have code at `forkBlock` or be a contract one of the bundle's deploy calls creates. Any other address is refused with exit code `1`, because its balances would read as zero whatever the bundle does.
 - `passes` is the replay vote a Checker casts: the claim is confirmed and the replay never reached HyperCore.
 - The fork gives each request to the upstream 30 seconds and retries one that times out 3 times. A request that still fails stops the replay with exit code `1`. `--deadline` stops the whole replay, and its fork, after that many seconds (900 by default), also with exit code `1`. On SIGINT or SIGTERM the fork is stopped before the command exits with `130` or `143`.
 - `--finding`, `--checker` and `--salt` add `commitment`, the value `SapperCheckerNet.commit` expects for this replay.

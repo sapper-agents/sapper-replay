@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
-import { BaseError, isAddress, type Address, type Hex } from "viem";
+import { BaseError, getContractAddress, isAddress, type Address, type Hex } from "viem";
 import { z } from "zod";
 import { bundle as bundleSchema, bundleHash } from "./bundle";
 import { invariantsRoot, ruleSet } from "./rules";
@@ -125,10 +125,21 @@ const b = await readBundle(values.bundle);
 const rules = await readRules(values.rules);
 const table: Prices | undefined = values.prices ? await read(priceTable, values.prices, "--prices") : undefined;
 const tokens = (values.tokens ?? []).flatMap((t) => t.split(",")).map((t) => t.trim()).filter(Boolean);
-try {
-  watchedAssets(tokens);
-} catch (err) {
-  fail(`--tokens: ${(err as Error).message}`);
+const watched = (() => {
+  try {
+    return watchedAssets(tokens).slice(1);
+  } catch (err) {
+    return fail(`--tokens: ${(err as Error).message}`);
+  }
+})();
+// A balance read from an address without code is zero whatever happens, so a watched token that is not a contract at
+// the pinned block, and not one the deploy calls create, is a mistyped address.
+const deployed = (b.deploy ?? []).flatMap((c, i) => (c.create ? [getContractAddress({ from: b.deployer!, nonce: BigInt(i) }).toLowerCase()] : []));
+async function checkTokens(f: Fork) {
+  for (const token of watched.filter((t) => !deployed.includes(t))) {
+    const code = await f.pub.getCode({ address: token as Address, blockNumber: BigInt(f.base) });
+    if (!code) throw new Error(`--tokens: ${token} has no code at block ${f.block}, so it is not a token`);
+  }
 }
 const rpc = values.rpc ?? process.env[`RPC_URL_${b.chainId}`] ?? process.env.RPC_URL ?? fail(`no RPC for chain ${b.chainId}: pass --rpc or set RPC_URL_${b.chainId}`);
 
@@ -147,6 +158,7 @@ process.on("SIGINT", () => void stop(130));
 process.on("SIGTERM", () => void stop(143));
 try {
   lab = await fork({ upstream: rpc, block: b.forkBlock, chainId: b.chainId, signal: abort.signal });
+  await checkTokens(lab);
   const m = await replay(lab, b, rules, tokens);
   const hash = resultHash(m);
   const passed = passes(m);
