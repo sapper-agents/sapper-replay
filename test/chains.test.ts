@@ -45,3 +45,13 @@ test("the bundle hash covers the chain", () => {
   const b: Bundle = { version: 1, chainId: BASE, target: scenario.target, forkBlock: block, attacker: fresh(), calls: [{ to: scenario.target, data: "0x", value: "0" }], claim: { kind: "balance", token: "eth" } };
   expect(bundleHash(b)).not.toBe(bundleHash({ ...b, chainId: CHAIN_ID }));
 });
+
+test("a bundle for one chain is refused on a fork of another", async () => {
+  const f = await fork({ upstream: home.url, block: 0, chainId: CHAIN_ID });
+  try {
+    const b: Bundle = { version: 1, chainId: BASE, target: scenario.target, forkBlock: 0, attacker: fresh(), calls: [{ to: scenario.target, data: "0x", value: "0" }], claim: { kind: "balance", token: "eth" } };
+    await expect(replay(f, b, [])).rejects.toThrow(`fork serves chain ${CHAIN_ID}, bundle is for chain ${BASE}`);
+  } finally {
+    await f.stop();
+  }
+}, 30_000);

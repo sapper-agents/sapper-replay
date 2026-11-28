@@ -191,6 +191,7 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
   const rules = canonicalRules(declared);
   const tokens = watchedAssets(watchTokens, b.claim);
   const attacker = b.attacker as Address;
+  if (fork.chainId !== b.chainId) throw new Error(`fork serves chain ${fork.chainId}, bundle is for chain ${b.chainId}`);
   if (fork.block !== b.forkBlock) throw new Error(`fork is pinned at ${fork.block}, bundle expects ${b.forkBlock}`);
   const pinned = BigInt(fork.base);
 
