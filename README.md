@@ -28,7 +28,7 @@ A version 1 bundle has the same bundle hash in both, and a rules file both accep
 
 - [Bun](https://bun.sh) 1.3 or later.
 - [Foundry](https://getfoundry.sh) v1.8.1, for `anvil`. Checkers agree on result hashes only when they run the same Foundry release, so the engine refuses any other `anvil`.
-- An RPC endpoint for the bundle's chain that serves state at the bundle's pinned block. Most public endpoints keep only recent state, so this usually means an archive node. The engine hands this URL to `anvil` on its command line, where anyone on the machine can read it in the process list, so use a dedicated or keyless archive URL rather than one whose key unlocks anything else.
+- An RPC endpoint for the bundle's chain that serves state at the bundle's pinned block: an archive node, unless the block is recent. The engine passes this URL to `anvil` on its command line, where any user on the machine can read it in the process list. Use a keyless URL, or one whose key grants access to nothing else.
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-replay
@@ -194,7 +194,7 @@ A hook can lose a pool's money without any view function changing. For those, an
 | `hook-excess` | Pool currency the hook gained over two swaps and a full withdrawal beyond `feeBps` of the flow, valued in `currency1`. |
 | `swappable` | `1` when an exact-input swap in each direction completes. |
 
-Before the bundle runs, the engine places the probe at `0x5a99e70000000000000000000000000000000001`, funds it, and seeds one full-range position per pool, creating the pool at a 1:1 price if it does not exist. Each measurement runs inside a call that reverts with its result, so it leaves no state behind. Rules without probes replay exactly as before.
+Before the bundle runs, the engine places the probe at `0x5a99e70000000000000000000000000000000001`, funds it, and seeds one full-range position per pool, creating the pool at a 1:1 price if it does not exist. Each measurement runs inside a call that reverts with its result, so it leaves no state behind. A replay whose rules use no probe skips all of this.
 
 `expandPack` in `src/packs.ts` writes the four standard hook rules for a pool on Robinhood Chain or Elysium. They hash into the rules root like any other rule. The probe's bytecode is part of the engine: `bun run build:v4` rebuilds it from `src/v4/`, and the tests check that the committed copy matches its source.
 
@@ -228,7 +228,7 @@ Before the bundle runs, the engine places the probe at `0x5a99e70000000000000000
 
 Version 2 adds one phase that runs before the attacker's calls, always from an account other than the attacker. A bundle carries one of the two.
 
-**Code that is not deployed yet.** A pull request check attacks contracts before they exist on chain:
+**Code that is not deployed yet.** A check on code under review attacks contracts before they exist on chain:
 
 ```json
 {
@@ -279,7 +279,7 @@ Version 2 adds one phase that runs before the attacker's calls, always from an a
 - The engine moves time to the operation's ready timestamp and executes it from `executor`, which must hold `EXECUTOR_ROLE`. When that role is open to everyone, `executor` may be left out and a fixed setup account runs it.
 - An attacker holding any role on the timelock counts as privileged and cannot confirm, and so does an operation whose payloads or logs contain the attacker's address or the address of a contract its calls could create.
 
-A bundle with neither phase must say `"version": 1`, so an engine that predates version 2 refuses the bundle instead of silently skipping the phase.
+A bundle with neither phase must say `"version": 1`. One with a phase says `"version": 2`, which an engine that predates version 2 refuses, so no engine replays the attack without its phase.
 
 Version 2 accepts one spelling of each replay, so the same replay cannot be resubmitted under another bundle hash. The hash covers the bundle's canonical JSON, so key order and whitespace never matter, and these forms hash the same as their plain spelling:
 
@@ -288,9 +288,9 @@ Version 2 accepts one spelling of each replay, so the same replay cannot be resu
 - `"data": "0x"` on a `create` call, which is the same as leaving `data` out;
 - a whole JSON number written as `5.0` or `5e0`, which JSON reads as `5`.
 
-These forms are refused: hex data, creation code or payloads with uppercase letters, a value with leading zeros (`"007"`, `"00"`), a `create` call with non-empty `data` (append constructor arguments to the creation code instead), and any key the format does not define, at the top level or in `claim`, a call, a deploy call or `setup`.
+These forms are refused: hex data, creation code or payloads with uppercase letters, a value with leading zeros (`"007"`, `"00"`), a `create` call with non-empty `data` (append constructor arguments to the creation code), and any key the format does not define, at the top level or in `claim`, a call, a deploy call or `setup`.
 
-Version 1 keeps the forms its hashes were computed from, for compatibility: hex in either case, values with leading zeros and `data` beside creation code (which the replay never sends) are hashed as written, and keys version 1 does not define are dropped before hashing, as `v0.1.0` dropped them.
+Version 1 keeps the looser forms its existing hashes were computed from: hex in either case, values with leading zeros and `data` beside creation code (which the replay never sends) are hashed as written, and keys version 1 does not define are dropped before hashing, as `v0.1.0` drops them.
 
 ## Measurement and result hash
 
