@@ -84,3 +84,20 @@ test("an operand is exactly one of const, call or probe, and nothing in a rule i
   expect(lhs({ call })).toBeUndefined();
   expect(lhs({ probe })).toBeUndefined();
 });
+
+test("a constant is a plain decimal integer, so one rule never has two leaves", () => {
+  const issues = (c: string) => ruleSet.safeParse([rule("aa", { rhs: { const: c } })]).error?.issues.map((i) => `${i.path.join(".")} ${i.message}`);
+  for (const c of ["0", "12", "-12", "115792089237316195423570985008687907853269984665640564039457584007913129639935"]) expect({ c, issues: issues(c) }).toEqual({ c, issues: undefined });
+  for (const c of ["012", "00", "-0", "-012", "+1", "1e3", "0x1"]) expect({ c, issues: issues(c) }).toEqual({ c, issues: ["0.rhs.const is not a plain decimal integer (no leading zeros, no -0)"] });
+});
+
+// Roots computed with v0.1.0. Owners registered roots like these on chain, so a rules file both versions accept keeps
+// its root.
+test("rules roots match v0.1.0's", async () => {
+  const T = "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512";
+  const floor = (c: string) => ({ id: "assets-floor", description: "Vault assets never fall below the 12 ETH reserve", lhs: { call: { target: T, fn: "totalAssets() view returns (uint256)", args: [] } }, op: ">=", rhs: { const: c }, severity: "High" });
+  expect(invariantsRoot(ruleSet.parse([floor("12")]))).toBe("0x364ec7317daee6fb2f86f88ad8dd00ed7a689f0bf54854ce58bb47ad80124a3b");
+  expect(invariantsRoot(ruleSet.parse([floor("-5")]))).toBe("0x6207d03f60061d6665ed6beabaf8947a6439e1c404f322c7657e5ee3fd96e9ae");
+  const all = await Bun.file(new URL("./bundles/rules-all.json", import.meta.url)).json();
+  expect(invariantsRoot(ruleSet.parse(all))).toBe("0x0a967a2c194e26b0da73dc45e09582af318eaa789582a76b2fe2ce15a98aa83d");
+});

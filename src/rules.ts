@@ -10,7 +10,7 @@ const KINDS = ["const", "call", "probe"];
 const operand = z.union(
   [
     z.strictObject({ call: z.strictObject({ target: addr, fn: z.string().min(10, "is too short to be a function signature"), args: z.array(z.string()).default([]) }) }),
-    z.strictObject({ const: z.string().regex(/^-?\d+$/, "is not a decimal integer") }),
+    z.strictObject({ const: z.string().regex(/^(0|-?[1-9]\d*)$/, "is not a plain decimal integer (no leading zeros, no -0)") }),
     probeOperand,
   ],
   {
@@ -68,7 +68,7 @@ export const rule = z
   });
 
 // The rules registered for one contract. A claim names its rule by id, so ids are unique.
-export const ruleSet = z.array(rule).superRefine((rules, ctx) => {
+export const ruleSet = z.array(rule, { error: (iss) => (iss.code === "invalid_type" ? "the rules file is not a JSON array of rules" : undefined) }).superRefine((rules, ctx) => {
   const seen = new Set<string>();
   rules.forEach((r, i) => {
     if (seen.has(r.id)) ctx.addIssue({ code: "custom", path: [i, "id"], message: `${r.id} is used by an earlier rule` });

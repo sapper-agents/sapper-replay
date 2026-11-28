@@ -88,7 +88,7 @@ test("a refused rules file is reported as the rules, never as a bundle", async (
   await Bun.write(path, JSON.stringify({ rules: s.rules }));
   const { err, code } = await cli(["root", "--rules", path]);
   expect(code).toBe(1);
-  expect(err.trim()).toBe("--rules: Invalid input: expected array, received object");
+  expect(err.trim()).toBe("--rules: the rules file is not a JSON array of rules");
 });
 
 test("replay finds its RPC from RPC_URL_<chainId> and prints both commitments", async () => {

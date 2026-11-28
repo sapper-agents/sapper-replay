@@ -22,7 +22,7 @@ flowchart LR
 | [`v0.1.0`](https://github.com/sapper-agents/sapper-replay/tree/v0.1.0) | Sapper on Robinhood Chain today | version 1 |
 | `main` (0.2.0) | the Elysium release of Sapper | versions 1 and 2 |
 
-A version 1 bundle has the same bundle hash in both, and the same rules have the same root. `v0.1.0` dropped stray `deployer`, `deploy` and `setup` keys from a version 1 bundle and keys the rules format does not define, and read an operand with both `const` and `call` as the call; 0.2.0 refuses all of them. The result hash differs: from 0.2.0 every measurement also records the watched contract's balances and lists watched tokens and rules in a fixed order, and a balance claim counts only when the watched contract lost what the attacker gained. To check a result committed on Robinhood Chain today, replay with `v0.1.0`.
+A version 1 bundle has the same bundle hash in both, and the same rules have the same root. `v0.1.0` dropped stray `deployer`, `deploy` and `setup` keys from a version 1 bundle and keys the rules format does not define, read an operand with both `const` and `call` as the call, and hashed a constant with leading zeros as written; 0.2.0 refuses all of them. The result hash differs: from 0.2.0 every measurement also records the watched contract's balances and lists watched tokens and rules in a fixed order, and a balance claim counts only when the watched contract lost what the attacker gained. To check a result committed on Robinhood Chain today, replay with `v0.1.0`.
 
 ## Requirements
 
@@ -122,20 +122,38 @@ A prices file gives each asset's dollar price and decimals, keyed by `eth` or a 
 
 ## Rules
 
-A rule compares two operands. An operand is exactly one of a view call (`call`) or a constant (`const`). A rule or operand that carries both, neither or any key not shown here is refused, so every rules file that parses means what it says.
+A rules file is a JSON array of rules, each a property the contract must keep. A rule compares two operands:
 
 ```json
-{
-  "id": "assets-floor",
-  "description": "Vault assets never fall below the 12 ETH reserve",
-  "lhs": { "call": { "target": "0x…", "fn": "totalAssets() view returns (uint256)", "args": [] } },
-  "op": ">=",
-  "rhs": { "const": "12000000000000000000" },
-  "severity": "High"
-}
+[
+  {
+    "id": "assets-floor",
+    "description": "Vault assets never fall below the 12 ETH reserve",
+    "lhs": { "call": { "target": "0x…", "fn": "totalAssets() view returns (uint256)", "args": [] } },
+    "op": ">=",
+    "rhs": { "const": "12000000000000000000" },
+    "severity": "High"
+  }
+]
 ```
 
-`op` is one of `==`, `!=`, `>=`, `<=`, `>`, `<`. `fn` is a function signature that returns exactly one value, and `args` holds one string per input, each valid for its type (`true` or `false` for a `bool`). Rule ids are unique within a contract's rules. A call that reverts counts as a broken rule. The rules root is a sorted-pair keccak Merkle root over the keccak hash of each rule's canonical JSON (keys sorted, addresses lowercased), the layout OpenZeppelin's `MerkleProof` verifies.
+| Field | Required | Value |
+|---|---|---|
+| `id` | yes | 2 to 64 lowercase letters, digits and hyphens, starting with a letter or digit. Unique within the file, since a claim names its rule by id. |
+| `description` | yes | 4 to 240 characters. |
+| `lhs`, `rhs` | yes | An operand. |
+| `op` | yes | `==`, `!=`, `>=`, `<=`, `>` or `<`. |
+| `severity` | no | `Critical`, `High`, `Medium` or `Low`. The rubric rates a broken rule without one as `High`. |
+
+An operand is exactly one of these:
+
+- `{ "call": { "target": "0x…", "fn": "…", "args": [] } }` reads a view function. `fn` is a function signature that returns exactly one value, and `args` holds one string per input, each valid for its type (`true` or `false` for a `bool`). A call that reverts counts as a broken rule.
+- `{ "const": "12000000000000000000" }` is a constant: a decimal integer in a string, negative when it is compared with a signed return. It has no leading zeros, so `"012"` and `"-0"` are refused rather than hashed as rules of their own.
+- `{ "probe": { … } }` measures a Uniswap v4 pool, as the next section describes.
+
+Every comparison is between integers. A `bool` return is `1` for true and `0` for false, and an `address` return is the address as a number, so a rule that pins an owner compares the call with the owner's address written in decimal. A rule or operand with a key not shown here, or an operand with more than one of `call`, `const` and `probe`, is refused.
+
+The rules root is a sorted-pair keccak Merkle root over the keccak hash of each rule's canonical JSON (keys sorted, addresses lowercased), the layout OpenZeppelin's `MerkleProof` verifies.
 
 ### Uniswap v4 hooks (0.2.0)
 

@@ -1,0 +1,70 @@
+[
+ {
+  "id": "assets-floor",
+  "description": "Vault assets never fall below the 12 ETH reserve",
+  "lhs": {
+   "call": {
+    "target": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "fn": "totalAssets() view returns (uint256)",
+    "args": []
+   }
+  },
+  "op": ">=",
+  "rhs": {
+   "const": "12000000000000000000"
+  },
+  "severity": "High"
+ },
+ {
+  "id": "owner-fixed",
+  "description": "Owner is the deployer",
+  "lhs": {
+   "call": {
+    "target": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "fn": "owner() view returns (address)",
+    "args": []
+   }
+  },
+  "op": "==",
+  "rhs": {
+   "const": "1390849295786071768276380950238675083608645509734"
+  },
+  "severity": "Critical"
+ },
+ {
+  "id": "deployer-is-owner",
+  "description": "isOwner(deployer)",
+  "lhs": {
+   "call": {
+    "target": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "fn": "isOwner(address) view returns (bool)",
+    "args": [
+     "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+    ]
+   }
+  },
+  "op": "==",
+  "rhs": {
+   "const": "1"
+  },
+  "severity": "High"
+ },
+ {
+  "id": "coin-floor",
+  "description": "Vault keeps its coins",
+  "lhs": {
+   "call": {
+    "target": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+    "fn": "balanceOf(address) view returns (uint256)",
+    "args": [
+     "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512"
+    ]
+   }
+  },
+  "op": ">=",
+  "rhs": {
+   "const": "1000000000000000000000"
+  },
+  "severity": "Medium"
+ }
+]
