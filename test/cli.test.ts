@@ -140,6 +140,8 @@ test("bad commitment and ballot arguments are refused before forking, in one lin
     [["--rated", "Info", "--prices", "prices.json"], "--rated Info is not one of Critical, High, Medium, Low"],
     [["--tokens", "0x01,junk"], '--tokens: watched token "0x01" is not an address'],
     [["--bogus"], "Unknown option '--bogus'"],
+    [["--deadline", "0"], "--deadline 0 is not a whole number of seconds from 1 to 99999"],
+    [["--deadline", "100000"], "--deadline 100000 is not a whole number of seconds from 1 to 99999"],
   ];
   for (const [args, message] of cases) {
     const { err, code } = await replayWith(...args);

@@ -26,8 +26,8 @@ Without --rpc it reads RPC_URL_<chainId> (RPC_URL_4663 for Robinhood Chain), the
 --tokens takes watched token addresses separated by commas, and repeated flags add up.
 --prices rates the finding with the public rubric. --rated adds the dispute ballot for a finding rated at that
 severity, and --duplicate marks its root cause as already found. --finding, --checker and --salt add the
-commitments SapperCheckerNet expects. --deadline stops the replay and its fork after that many seconds
-(${DEADLINE_S} by default).
+commitments SapperCheckerNet expects. --deadline stops the replay and its fork after that many seconds, from 1 to
+99999 (${DEADLINE_S} by default).
 
 Exit codes: 0 the finding reproduces; 2 it does not, or the bundle is refused, which running it again cannot change;
 1 the replay could not run (fix the cause and run it again).`;
@@ -119,7 +119,7 @@ if (missing.length > 0 && missing.length < 3) fail(`${missing.join(" and ")} ${m
 if (values.finding !== undefined && !BYTES32.test(values.finding)) fail("--finding is not 32 bytes of hex");
 if (values.salt !== undefined && !BYTES32.test(values.salt)) fail("--salt is not 32 bytes of hex");
 if (values.checker !== undefined && !isAddress(values.checker, { strict: false })) fail("--checker is not an address");
-const deadline = values.deadline === undefined ? DEADLINE_S : /^[1-9]\d{0,4}$/.test(values.deadline) ? Number(values.deadline) : fail("--deadline is a whole number of seconds, at most 99999");
+const deadline = values.deadline === undefined ? DEADLINE_S : /^[1-9]\d{0,4}$/.test(values.deadline) ? Number(values.deadline) : fail(`--deadline ${values.deadline} is not a whole number of seconds from 1 to 99999`);
 
 const b = await readBundle(values.bundle);
 const rules = await readRules(values.rules);
