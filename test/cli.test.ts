@@ -157,3 +157,37 @@ test("--deadline stops a replay that hangs, and its fork, and exits 1", async ()
     upstream.stop();
   }
 }, 60_000);
+
+// An upstream that answers only eth_chainId: anvil never finishes fetching the fork's starting state.
+function deadUpstream() {
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const body = await req.text();
+      if (body.includes("eth_chainId")) return fetch(chain.url, { method: "POST", headers: { "content-type": "application/json" }, body });
+      return new Promise<Response>(() => {});
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
+}
+
+test("SIGTERM and SIGINT stop the fork, mid-replay or while it starts, and exit 143 and 130", async () => {
+  const cases = [
+    { signal: "SIGTERM", code: 143, upstream: hangingUpstream() },
+    { signal: "SIGINT", code: 130, upstream: deadUpstream() },
+  ] as const;
+  for (const { signal, code, upstream } of cases) {
+    try {
+      const proc = spawnCli(["replay", "--bundle", join(dir, "bundle.json"), "--rpc", upstream.url]);
+      let anvils: number[] = [];
+      await until(async () => (anvils = await children(proc.pid)).length > 0);
+      if ("hung" in upstream) await until(upstream.hung);
+      else await Bun.sleep(500);
+      proc.kill(signal);
+      expect({ signal, code: await proc.exited }).toEqual({ signal, code });
+      await until(() => anvils.every((pid) => !alive(pid)), 3_000);
+    } finally {
+      upstream.stop();
+    }
+  }
+}, 60_000);

@@ -90,7 +90,7 @@ bun src/cli.ts root --rules rules.json
 
 - Without `--rpc`, `replay` reads `RPC_URL_<chainId>` (`RPC_URL_4663` for Robinhood Chain), then `RPC_URL`. It refuses an endpoint that serves a different chain from the bundle's.
 - `passes` is the replay vote a Checker casts: the claim is confirmed and the replay never reached HyperCore. The exit code follows it: `0` when it passes, `2` when it does not, and `1`, with no output, when the replay could not run.
-- The fork gives each request to the upstream 30 seconds and retries one that times out 3 times. A request that still fails stops the replay with exit code `1`. `--deadline` stops the whole replay, and its fork, after that many seconds (900 by default), also with exit code `1`.
+- The fork gives each request to the upstream 30 seconds and retries one that times out 3 times. A request that still fails stops the replay with exit code `1`. `--deadline` stops the whole replay, and its fork, after that many seconds (900 by default), also with exit code `1`. On SIGINT or SIGTERM the fork is stopped before the command exits with `130` or `143`.
 - `--finding`, `--checker` and `--salt` add `commitment`, the value `SapperCheckerNet.commit` expects for this replay.
 - `--prices` rates the finding with the public rubric and adds `rubric`. With `--rated`, the severity the finding was rated at, the output adds the dispute `ballot`, and `voteCommitment` when the three values above are given. `--duplicate` marks the root cause as already found. Checkers vote on disputes from the Elysium release on.
 

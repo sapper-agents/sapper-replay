@@ -135,6 +135,8 @@ async function stop(code: number, message?: string): Promise<never> {
   process.exit(code);
 }
 const timer = setTimeout(() => void stop(1, `the replay did not finish within ${deadline} s`), deadline * 1000);
+process.on("SIGINT", () => void stop(130));
+process.on("SIGTERM", () => void stop(143));
 try {
   lab = await fork({ upstream: rpc, block: b.forkBlock, chainId: b.chainId, signal: abort.signal });
   const m = await replay(lab, b, rules, tokens);
