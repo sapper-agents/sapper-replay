@@ -120,7 +120,7 @@ A prices file gives each asset's dollar price and decimals, keyed by `eth` or a 
 - A bundle the schema refuses prints one line on stdout, `{"confirmed":false,"passes":false,"reason":"…"}`, and exits `2` before any fork starts. That covers a malformed field, a version 2 form that is not canonical, a deployer that is the attacker and more than 24 calls. `hash` refuses such a bundle the same way.
 - Every other bundle is replayed, and the full result gives the reason it did not confirm, such as a reserved address, a privileged attacker, an attacker that is not fresh or a target without code. Its `resultHash` is the value Checkers vote on.
 - Exit code `1` is for what the operator supplies: command line arguments, the rules, `--tokens` and prices files, the RPC, `anvil` and the deadline. The error is one line on stderr. `root` exits `1` for a rules file it refuses.
-- These codes belong to the command line. In the library, `bundle.parse` throws for a bundle the schema refuses, and `replay` returns a measurement for every other refusal.
+- These codes belong to the command line of 0.2.0. `v0.1.0` exits by `confirmed` rather than `passes` and prints a stack trace for any failure, as [A finding on Robinhood Chain today](#a-finding-on-robinhood-chain-today) describes. In the library, `bundle.parse` throws for a bundle the schema refuses, and `replay` returns a measurement for every other refusal.
 
 ## Rules
 
