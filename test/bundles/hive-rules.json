@@ -1,0 +1,1 @@
+[ { "id": "hive-floor", "description": "Hive keeps its 20 ETH", "lhs": { "call": { "target": "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707", "fn": "totalAssets() view returns (uint256)", "args": [] } }, "op": ">=", "rhs": { "const": "20000000000000000000" }, "severity": "High" } ]

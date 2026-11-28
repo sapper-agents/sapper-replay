@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, parseEther, toBytes, type Abi, type Address } from "viem";
+import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, parseEther, toBytes, zeroAddress, type Abi, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { Bundle } from "../src/bundle";
 import type { Rule } from "../src/rules";
 import { fork } from "../src/anvil";
 import { PROBE, PROBE_OPERATOR, TEST_TOKEN } from "../src/probe";
-import { replay, resultHash, type Measurement } from "../src/replay";
+import { deploy as deployCalls, replay, resultHash, type Measurement } from "../src/replay";
 import { SETUP_ACCOUNT } from "../src/timelock";
 import { artifact, CHAIN_ID, deploy, KEYS, send, startChain, type Chain } from "./chain";
 
@@ -25,8 +25,8 @@ afterAll(() => chain?.stop());
 const fresh = () => privateKeyToAccount(generatePrivateKey()).address.toLowerCase() as Address;
 const plain = (attacker: Address): Bundle => ({ version: 1, chainId: CHAIN_ID, target, forkBlock: block, attacker, calls: [{ to: target, data: "0x", value: "0" }], claim: { kind: "balance", token: "eth" } });
 
-async function run(b: Bundle, rules: Rule[] = [], tokens: string[] = []): Promise<Measurement> {
-  const f = await fork({ upstream: chain.url, block: b.forkBlock, chainId: CHAIN_ID });
+async function run(b: Bundle, rules: Rule[] = [], tokens: string[] = [], on: Chain = chain): Promise<Measurement> {
+  const f = await fork({ upstream: on.url, block: b.forkBlock, chainId: b.chainId });
   try {
     return await replay(f, b, rules, tokens);
   } finally {
@@ -153,3 +153,50 @@ test("an attacker holding ETH or a watched token at the pinned block is not fres
   expect((await run(b, [], [token.address])).attackerFresh).toBe(false);
   expect((await run(b)).attackerFresh).toBe(true);
 }, 60_000);
+
+// A chain refuses transactions from an account with code, so a contract at the attacker's address when its calls
+// start, or one created there and destroyed again, makes the finding impossible on the live chain.
+describe("an attacker that has had code since the pinned block", () => {
+  const HAD_CODE = { confirmed: false, attackerFresh: false, reason: "attacker account has had code since the pinned block" };
+  const json = (name: string) => Bun.file(new URL(`./bundles/${name}`, import.meta.url)).json();
+  let local: Chain;
+
+  // The security researcher's chain: five transactions, then a Hive holding 20 ETH, a timelock anyone can execute
+  // and, at block 8, its proposer queueing Hive.spawn(), which creates a drone the Hive trusts.
+  beforeAll(async () => {
+    local = await startChain(undefined, 31337);
+    const owner = privateKeyToAccount(KEYS[0]).address;
+    for (let i = 0; i < 5; i++) await local.pub.waitForTransactionReceipt({ hash: await local.wallet(0).sendTransaction({ to: owner, value: 0n }) });
+    const hive = (await json("v2-drone.json")).deploy[0];
+    await local.pub.waitForTransactionReceipt({ hash: await local.wallet(0).sendTransaction({ data: hive.create, value: BigInt(hive.value) }) });
+    const timelock = await deploy(local, "TimelockController.sol", "TimelockController", [60n, [owner], [zeroAddress], zeroAddress]);
+    const setup = (await json("setup-drone.json")).setup;
+    await send(local, 0, timelock.address, timelock.abi, "schedule", [setup.targets[0], 0n, setup.payloads[0], setup.predecessor, setup.salt, 60n]);
+  }, 30_000);
+  afterAll(() => local?.stop());
+
+  test("a drone the deploy calls or the queued operation spawn at the attacker's address", async () => {
+    for (const [file, rules] of [["v2-drone.json", "v2-drone-rules.json"], ["setup-drone.json", "hive-rules.json"]] as const) {
+      const m = await run(await json(file), await json(rules), [], local);
+      expect({ file, drained: !m.rules[0]!.after.holds, confirmed: m.confirmed, attackerFresh: m.attackerFresh, reason: m.reason }).toEqual({ file, drained: true, ...HAD_CODE });
+    }
+  }, 60_000);
+
+  test("a contract created at the attacker's address that destroyed itself", async () => {
+    const hive = await artifact("Cheats.sol", "Hive");
+    const deployer = fresh();
+    const target = getContractAddress({ from: deployer, nonce: 0n }).toLowerCase() as Address;
+    const attacker = getContractAddress({ from: target, nonce: 1n }).toLowerCase() as Address;
+    const calls: Bundle["calls"] = [{ create: encodeDeployData({ abi: hive.abi, bytecode: hive.bytecode.object }), data: "0x", value: parseEther("20").toString() }, { to: target, data: fn(hive.abi, "spawn", [true]), value: "0" }];
+    const f = await fork({ upstream: chain.url, block, chainId: CHAIN_ID });
+    try {
+      await deployCalls(f, { deployer, calls });
+      expect(await f.pub.getCode({ address: attacker })).toBeUndefined();
+    } finally {
+      await f.stop();
+    }
+    const m = await run({ version: 2, chainId: CHAIN_ID, target, forkBlock: block, deployer, attacker, deploy: calls, calls: [{ to: target, data: fn(hive.abi, "drain"), value: "0" }], claim: { kind: "balance", token: "eth" } });
+    expect(m.target[0]).toMatchObject({ before: parseEther("20").toString(), after: "0" });
+    expect(m).toMatchObject(HAD_CODE);
+  }, 30_000);
+});

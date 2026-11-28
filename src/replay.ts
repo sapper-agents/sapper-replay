@@ -147,6 +147,21 @@ async function minedSince(fork: Fork, pinned: bigint) {
   return hashes;
 }
 
+type Frame = { type?: string; to?: string; calls?: Frame[] };
+
+// Every address the transactions created a contract at, at any depth, including contracts that destroyed themselves in
+// the transaction that created them and left no code behind.
+async function createdBy(fork: Fork, hashes: Hex[]) {
+  const out = new Set<string>();
+  const walk = (f: Frame | undefined) => {
+    if (!f) return;
+    if ((f.type === "CREATE" || f.type === "CREATE2") && f.to) out.add(f.to.toLowerCase());
+    f.calls?.forEach(walk);
+  };
+  for (const hash of hashes) walk(await fork.test.request({ method: "debug_traceTransaction" as never, params: [hash, { tracer: "callTracer" }] as never }));
+  return out;
+}
+
 // The assets a replay measures: ETH, then every watched token and the claimed one as lowercase addresses in
 // ascending order. The measurement lists them in this order, so it does not depend on how the caller listed them.
 export function watchedAssets(watchTokens: string[], claim?: Bundle["claim"]): string[] {
@@ -202,9 +217,9 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
     fork.pub.getCode({ address: attacker, blockNumber: pinned }),
     Promise.all(tokens.map((t) => balanceOf(fork, t, attacker, pinned))),
   ]);
-  const attackerFresh = nonce === 0 && (!code || code === "0x") && held.every((x) => x === "0");
+  const freshAtPin = nonce === 0 && (!code || code === "0x") && held.every((x) => x === "0");
   const reserved = ([["attacker", b.attacker], ["deployer", b.deployer], ["setup executor", b.setup?.executor]] as const).find(([, a]) => a && isReserved(a));
-  if (reserved) return { bundleHash: hash, attackerFresh, privileged: false, txs: [], rules: [], balances: [], target: [], confirmed: false, reason: `${reserved[0]} is a reserved address` };
+  if (reserved) return { bundleHash: hash, attackerFresh: freshAtPin, privileged: false, txs: [], rules: [], balances: [], target: [], confirmed: false, reason: `${reserved[0]} is a reserved address` };
 
   // Code under review that is not on chain yet is deployed first, so every "before" reading, including whether
   // the attacker holds a role, is taken from the deployed state.
@@ -221,7 +236,7 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
   if (b.setup) {
     timelockRole = (await timelockRoles(fork, b.setup.timelock, attacker, pinned)).length > 0;
     const applied = await applySetup(fork, b.setup, attacker, RECEIPT_MS);
-    if (!applied.ok) return { bundleHash: hash, attackerFresh, privileged: privileged || timelockRole, txs: [], rules: [], balances: [], target: [], confirmed: false, reason: applied.reason };
+    if (!applied.ok) return { bundleHash: hash, attackerFresh: freshAtPin, privileged: privileged || timelockRole, txs: [], rules: [], balances: [], target: [], confirmed: false, reason: applied.reason };
     queuedNames = namesAttacker(attacker, [...b.setup.payloads, ...logHexes(applied.logs)]);
     setup = { operationId: applied.operationId, readyAt: applied.readyAt, executedAt: applied.executedAt, executor: applied.executor };
     await pinClock(fork, BigInt(applied.block));
@@ -248,6 +263,13 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
   const balancesBefore = await Promise.all(tokens.map((t) => balanceOf(fork, t, attacker)));
   const targetBefore = await Promise.all(tokens.map((t) => balanceOf(fork, t, b.target as Address)));
 
+  // A chain accepts transactions only from accounts without code (EIP-3607), and nobody holds the key to an address a
+  // contract was created at. An attacker that the deploy calls, the queued operation or the probe's seeding made a
+  // contract, even one that destroyed itself, could never send its calls.
+  const [codeNow, created] = await Promise.all([fork.pub.getCode({ address: attacker }), minedSince(fork, pinned).then((hashes) => createdBy(fork, hashes))]);
+  const hadCode = Boolean(codeNow && codeNow !== "0x") || created.has(attacker);
+  const attackerFresh = freshAtPin && !hadCode;
+
   if (!deployed && !setup && !probing) await pinClock(fork);
   const txs = deployFailed ? [] : (await send(fork, attacker, b.calls)).txs;
   const rejected = txs.findIndex((t) => t.status === "rejected");
@@ -271,7 +293,7 @@ export async function replay(fork: Fork, raw: Bundle, declared: Rule[], watchTok
   const ruleDeltas = rules.map((r, i) => ({ id: r.id, before: before[i]!, after: after[i]! }));
   let confirmed = false;
   let reason: string;
-  if (!attackerFresh) reason = "attacker account is not fresh at the pinned block";
+  if (!attackerFresh) reason = freshAtPin ? "attacker account has had code since the pinned block" : "attacker account is not fresh at the pinned block";
   else if (deployed && !deployed.fresh) reason = "deployer account is not fresh at the pinned block";
   else if (deployFailed) reason = `deploy call ${failedDeploy} ${deployed!.txs[failedDeploy]!.status === "rejected" ? "was rejected before it ran" : "reverted"}`;
   else if (targetMissing) reason = b.version === 1 ? "target has no code at the pinned block" : "target has no code before the attacker's calls";

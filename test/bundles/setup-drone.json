@@ -1,0 +1,32 @@
+{
+ "version": 2,
+ "chainId": 31337,
+ "target": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+ "forkBlock": 8,
+ "setup": {
+  "timelock": "0x0165878a594ca255338adfa4d48449f69242eb8f",
+  "targets": [
+   "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707"
+  ],
+  "values": [
+   "0"
+  ],
+  "payloads": [
+   "0xb547aeda"
+  ],
+  "predecessor": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "salt": "0x1111111111111111111111111111111111111111111111111111111111111111"
+ },
+ "attacker": "0x61c36a8d610163660e21a8b7359e1cac0c9133e1",
+ "calls": [
+  {
+   "to": "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
+   "data": "0x9890220b",
+   "value": "0"
+  }
+ ],
+ "claim": {
+  "kind": "invariant",
+  "invariantId": "hive-floor"
+ }
+}

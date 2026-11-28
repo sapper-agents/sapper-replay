@@ -27,3 +27,24 @@ contract RoleToken is ERC20, AccessControl {
 contract SelfMint is ERC20 {
     constructor() ERC20("Self", "SELF") { _mint(msg.sender, 1e24); }
 }
+
+// Pays its balance to any account it spawned. Nobody holds the key to a spawned account, so no transaction can come
+// from one: a bundle has to pass one off as its attacker.
+contract Hive {
+    mapping(address => bool) public spawned;
+    constructor() payable {}
+    function spawn(bool vanish) external returns (address d) {
+        d = vanish ? address(new Vanishing()) : address(new Drone());
+        spawned[d] = true;
+    }
+    function drain() external {
+        require(spawned[msg.sender], "not spawned");
+        payable(msg.sender).transfer(address(this).balance);
+    }
+    function totalAssets() external view returns (uint256) { return address(this).balance; }
+}
+
+contract Drone { receive() external payable {} }
+
+// Destroys itself in the transaction that creates it, which leaves its address without code.
+contract Vanishing { constructor() { selfdestruct(payable(msg.sender)); } }
