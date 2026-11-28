@@ -27,7 +27,7 @@ A version 1 bundle has the same bundle hash in both. Its result hash differs: fr
 ## Requirements
 
 - [Bun](https://bun.sh) 1.3 or later.
-- [Foundry](https://getfoundry.sh) v1.8.1, for `anvil`. Checkers agree on result hashes when they run the same Foundry release.
+- [Foundry](https://getfoundry.sh) v1.8.1, for `anvil`. Checkers agree on result hashes only when they run the same Foundry release, so the engine refuses any other `anvil`.
 - An RPC endpoint for the bundle's chain that serves state at the bundle's pinned block. Most public endpoints keep only recent state, so this usually means an archive node.
 
 ```sh

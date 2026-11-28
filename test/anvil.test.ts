@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { createPublicClient, http } from "viem";
-import { fork, mined, ready } from "../src/anvil";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { assertAnvil, fork, mined, ready } from "../src/anvil";
 import { CHAIN_ID, startChain } from "./chain";
 
 test("forks of HyperEVM and its testnet take the large-block gas limit, not the pinned block's", async () => {
@@ -57,3 +60,16 @@ test("waiting for anvil refuses an answer from another chain or after the proces
     await other.stop();
   }
 }, 30_000);
+
+test("only anvil from Foundry v1.8.1 runs replays", async () => {
+  await assertAnvil();
+  const dir = await mkdtemp(join(tmpdir(), "sapper-anvil-"));
+  try {
+    const older = join(dir, "anvil-older");
+    await writeFile(older, "#!/bin/sh\necho 'anvil Version: 1.7.0'\n", { mode: 0o755 });
+    await expect(assertAnvil(older)).rejects.toThrow(`replays need anvil from Foundry v1.8.1, because result hashes depend on the Foundry release, and ${older} is version 1.7.0`);
+    await expect(assertAnvil(join(dir, "missing"))).rejects.toThrow("is not an anvil that runs");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

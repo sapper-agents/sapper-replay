@@ -4,7 +4,7 @@ export { MEASURES, PROBE, PROBE_LIQUIDITY, PROBE_OPERATOR, TEST_TOKEN, poolId, p
 export { hasProbes, prepareProbes, type Seeded } from "./seed";
 export { expandPack, packInput, PACKS, testPool, V4_CHAINS, V4_DEPLOYMENTS, type PackInput } from "./packs";
 export { receiptHash, receiptsRoot, verifyChain, ZERO, type ReceiptBody } from "./receipts";
-export { FORK_GAS_LIMITS, fork, mined, type Fork } from "./anvil";
+export { ANVIL_VERSION, assertAnvil, FORK_GAS_LIMITS, fork, mined, type Fork } from "./anvil";
 export { applySetup, cancelCalldata, hashOperation, hashOperationBatch, operationIds, ROLES, SETUP_ACCOUNT, timelockAbi, timelockRoles, type SetupResult } from "./timelock";
 export { EVM_ONLY, HYPERCORE_CHAINS, isHyperCore, touchedByCall, touchedByTx } from "./hypercore";
 export { deploy, passes, replay, resultHash, UNAVAILABLE, type DeployPlan, type Measurement } from "./replay";

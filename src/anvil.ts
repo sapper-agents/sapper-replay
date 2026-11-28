@@ -23,6 +23,33 @@ export const FORK_GAS_LIMITS: Record<number, number> = { 998: 30_000_000, 999: 3
 export const UPSTREAM_TIMEOUT_MS = 30_000;
 export const UPSTREAM_RETRIES = 3;
 
+// The Foundry release every Checker runs. Result hashes depend on how anvil executes and mines, so a replay on any
+// other release could disagree with the Checkers' and is refused.
+export const ANVIL_VERSION = "1.8.1";
+const checked = new Map<string, Promise<void>>();
+
+async function versionOf(bin: string) {
+  const proc = Bun.spawn([bin, "--version"], { stdout: "pipe", stderr: "ignore", env: { PATH: process.env.PATH ?? "", HOME: tmpdir() } });
+  const [out] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+  return /^anvil Version: (\S+)/m.exec(out)?.[1];
+}
+
+// Checked once per binary and process.
+export function assertAnvil(bin = process.env.ANVIL_BIN ?? "anvil"): Promise<void> {
+  let check = checked.get(bin);
+  if (!check) {
+    // A binary that cannot be run has no version.
+    check = versionOf(bin)
+      .catch(() => undefined)
+      .then((found) => {
+        if (found === ANVIL_VERSION || found === `${ANVIL_VERSION}-stable`) return;
+        throw new Error(`replays need anvil from Foundry v${ANVIL_VERSION}, because result hashes depend on the Foundry release, and ${bin} is ${found ? `version ${found}` : "not an anvil that runs"}`);
+      });
+    checked.set(bin, check);
+  }
+  return check;
+}
+
 export async function freePort() {
   const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const port = server.port;
@@ -118,6 +145,7 @@ async function assertUpstreamChain(upstream: string, chainId: number) {
 }
 
 export async function fork(opts: ForkOpts): Promise<Fork> {
+  await assertAnvil();
   await assertUpstreamChain(opts.upstream, opts.chainId);
   const { proc, url } = await start(opts);
   // anvil retries the upstream itself; a client retry would only resend a request whose failure must surface.
