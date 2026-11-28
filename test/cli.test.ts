@@ -106,6 +106,13 @@ test("replay finds its RPC from RPC_URL_<chainId> and prints both commitments", 
   expect(r.voteCommitment).toBe(voteCommitmentOf(finding, checker, r.ballot.ruling, r.ballot.severity, salt));
 }, 60_000);
 
+test("hash without --bundle and root without --rules exit 1", async () => {
+  for (const [command, flag] of [["hash", "--bundle"], ["root", "--rules"]]) {
+    const { out, err, code } = await cli([command!]);
+    expect({ command, code, out, err: err.trim() }).toEqual({ command, code: 1, out: "", err: `${flag} is missing (see sapper-replay --help)` });
+  }
+});
+
 test("replay without an RPC says which variable to set", async () => {
   const { err, code } = await cli(["replay", "--bundle", join(dir, "bundle.json")]);
   expect(code).toBe(1);

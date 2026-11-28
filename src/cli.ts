@@ -97,7 +97,7 @@ if (!command) {
 }
 
 if (command === "root") {
-  console.log(invariantsRoot(await readRules(values.rules)));
+  console.log(invariantsRoot(await read(ruleSet, values.rules, "--rules")));
   process.exit(0);
 }
 
