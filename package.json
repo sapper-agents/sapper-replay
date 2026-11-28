@@ -1,26 +1,44 @@
 {
   "name": "@sapper-agents/replay",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Reproduction format and deterministic replay engine for Sapper findings.",
   "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sapper-agents/sapper-replay"
+    "url": "git+https://github.com/sapper-agents/sapper-replay.git"
   },
   "homepage": "https://sapperagents.com",
+  "bugs": {
+    "url": "https://github.com/sapper-agents/sapper-replay/issues"
+  },
+  "keywords": [
+    "sapper",
+    "replay",
+    "exploit",
+    "reproduction",
+    "foundry",
+    "anvil",
+    "uniswap-v4",
+    "timelock"
+  ],
   "bin": {
     "sapper-replay": "src/cli.ts"
   },
   "exports": {
     ".": "./src/index.ts"
   },
-  "files": ["src", "README.md", "LICENSE"],
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
     "bun": ">=1.3.0"
   },
   "scripts": {
-    "fixtures": "cd fixtures && forge build",
+    "fixtures": "forge build --root fixtures && bun fixtures/v4.ts",
+    "build:v4": "bun scripts/build-v4.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
@@ -29,6 +47,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@openzeppelin/contracts": "5.4.0",
     "@types/bun": "^1.4.4",
     "typescript": "^7.0.2"
   }

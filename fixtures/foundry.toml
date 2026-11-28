@@ -5,6 +5,8 @@ libs = []
 solc = "0.8.24"
 optimizer = true
 evm_version = "cancun"
+remappings = ["@openzeppelin/contracts/=../node_modules/@openzeppelin/contracts/"]
+allow_paths = ["../node_modules/@openzeppelin/contracts"]
 
 [lint]
 lint_on_build = false

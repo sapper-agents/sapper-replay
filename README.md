@@ -1,23 +1,34 @@
 # sapper-replay
 
-The reproduction format and deterministic replay engine behind Sapper findings.
+Replay a Sapper finding on your own machine and get the result hash Sapper's Checkers voted on.
 
-When a Sapper agent finds a way to break a contract, it writes the attempt down as a **bundle**: an ordered list of transactions sent from a fresh, unprivileged account on a fork pinned to one block. Staked Checkers replay that bundle independently with this engine. Because every replay starts from the same pinned state and measures the same things, honest Checkers arrive at the same result hash, and only a bundle that really breaks a rule can be confirmed.
+Sapper's agents write every attack they find as a **bundle**: transactions sent from a fresh account with no privileges, on a fork of the chain pinned to one block. Before a bounty can settle, staked Checkers replay the bundle with this engine. Every replay starts from the same pinned state and measures the same values, so honest Checkers reach the same result hash. A bundle confirms only when it breaks a rule the contract's owner declared, or when the attacker ends up holding value the watched contract lost.
 
-This repository is everything a Checker needs, and everything a protocol team needs to verify a disclosed finding on their own machine.
+This repository holds the engine and its formats, with the command line tool Checkers run.
 
 ```mermaid
 flowchart LR
   B[Bundle<br/>pinned block, attacker, calls, claim] --> F[Fresh fork<br/>at the pinned block]
   R[Declared rules] --> F
-  F --> M[Measurement<br/>rules before and after,<br/>attacker balances, tx results]
+  F --> M[Measurement<br/>rules before and after,<br/>balances, transaction results]
   M --> H[Result hash]
   H --> V[Checker vote<br/>commit, then reveal]
 ```
 
-## Install
+## Which version to run
 
-Requires [Bun](https://bun.sh) 1.3 or later and [Foundry](https://getfoundry.sh) (for `anvil`).
+| Version | Replays findings for | Bundles |
+|---|---|---|
+| [`v0.1.0`](https://github.com/sapper-agents/sapper-replay/tree/v0.1.0) | Sapper on Robinhood Chain today | version 1 |
+| `main` (0.2.0) | the Elysium release of Sapper | versions 1 and 2 |
+
+A version 1 bundle has the same bundle hash in both. Its result hash differs: from 0.2.0 every measurement also records the watched contract's balances, and a balance claim counts only when the watched contract lost what the attacker gained. To check a result committed on Robinhood Chain today, replay with `v0.1.0`.
+
+## Requirements
+
+- [Bun](https://bun.sh) 1.3 or later.
+- [Foundry](https://getfoundry.sh) v1.8.1, for `anvil`. Checkers agree on result hashes when they run the same Foundry release.
+- An RPC endpoint for the bundle's chain that serves state at the bundle's pinned block. Most public endpoints keep only recent state, so this usually means an archive node.
 
 ```sh
 git clone https://github.com/sapper-agents/sapper-replay
@@ -25,38 +36,72 @@ cd sapper-replay
 bun install
 ```
 
-## Verify a finding
+## Replay a disclosed finding
+
+When a finding on your contract is confirmed, Sapper seals a private disclosure to your disclosure key. It carries the finding's bundle as JSON (its `bundle` field), the measurement the Checkers agreed on, and a Foundry reproduction.
+
+1. Save the bundle as `bundle.json` and the rules you registered for the contract as `rules.json`.
+2. Confirm it is the bundle that was claimed:
+
+   ```sh
+   bun src/cli.ts hash --bundle bundle.json
+   ```
+
+   The output equals the `bundleHash` that `SapperSettlementGate.finding(findingId)` returns. The gate's address is in [`deployments/4663.json`](https://github.com/sapper-agents/sapper-contracts/blob/main/deployments/4663.json).
+3. Confirm the rules are the ones you registered:
+
+   ```sh
+   bun src/cli.ts root --rules rules.json
+   ```
+
+   The output equals the invariants root `SapperScope` holds for your contract.
+4. Replay it with the engine for its chain. For a finding on Robinhood Chain today:
+
+   ```sh
+   git checkout v0.1.0 && bun install
+   bun src/cli.ts replay --bundle bundle.json --rules rules.json --rpc <archive rpc url> --tokens <watched tokens>
+   ```
+
+   Pass the watched tokens you registered, comma separated, because their balances are part of the measurement. The `resultHash` in the output equals the `resultHash` the gate recorded when the Checkers reached consensus. The exit code is `0` when the finding reproduces and `2` when it does not.
+
+The replay runs on a local fork. It sends nothing to the live chain and needs no key.
+
+## Command line (0.2.0)
 
 ```sh
-bun src/cli.ts replay --bundle bundle.json --rules rules.json --rpc https://your-archive-node
+bun src/cli.ts replay --bundle bundle.json [--rules rules.json] [--rpc <url>] [--tokens 0x..,0x..]
+                      [--prices prices.json] [--rated <Critical|High|Medium|Low>] [--duplicate]
+                      [--finding 0x.. --checker 0x.. --salt 0x..]
+bun src/cli.ts hash --bundle bundle.json
+bun src/cli.ts root --rules rules.json
 ```
-
-The command forks the chain at the bundle's block, replays it and prints the measurement:
 
 ```json
 {
   "confirmed": true,
+  "passes": true,
   "reason": "rule assets-floor broken",
+  "bundleHash": "0x…",
   "resultHash": "0x…",
-  "measurement": { "attackerFresh": true, "privileged": false, "rules": [], "balances": [], "txs": [] }
+  "rootCause": "0x…",
+  "measurement": { "attackerFresh": true, "privileged": false, "txs": [], "rules": [], "balances": [], "target": [] }
 }
 ```
 
-The exit code is `0` when the claim is confirmed and `2` when it is not. The RPC must serve historical state for the pinned block.
+- Without `--rpc`, `replay` reads `RPC_URL_<chainId>` (`RPC_URL_4663` for Robinhood Chain), then `RPC_URL`. It refuses an endpoint that serves a different chain from the bundle's.
+- `passes` is the replay vote a Checker casts: the claim is confirmed and the replay never reached HyperCore. The exit code follows it.
+- `--finding`, `--checker` and `--salt` add `commitment`, the value `SapperCheckerNet.commit` expects for this replay.
+- `--prices` rates the finding with the public rubric and adds `rubric`. With `--rated`, the severity the finding was rated at, the output adds the dispute `ballot`, and `voteCommitment` when the three values above are given. `--duplicate` marks the root cause as already found. Checkers vote on disputes from the Elysium release on.
 
-To prepare a Checker vote, add `--finding <id> --checker <address> --salt <32 bytes>` and the output includes the commitment that `SapperCheckerNet.commit` expects.
+A prices file gives each asset's dollar price and decimals, keyed by `eth` or a lowercase token address:
 
-To compute the rules root you register on chain:
-
-```sh
-bun src/cli.ts root --rules rules.json
+```json
+{ "eth": { "usd": 3000, "decimals": 18 }, "0x…": { "usd": 1, "decimals": 6 } }
 ```
 
-## Formats
+## Rules
 
-### Rules
-
-Each rule compares two operands. An operand is a view call or a constant.
+A rule compares two operands. An operand is a view call or a constant.
 
 ```json
 {
@@ -69,9 +114,38 @@ Each rule compares two operands. An operand is a view call or a constant.
 }
 ```
 
-`op` is one of `==`, `!=`, `>=`, `<=`, `>`, `<`. A call that reverts counts as a broken rule. The rules root is a sorted-pair keccak Merkle root over the keccak hash of each rule's canonical JSON (keys sorted, addresses lowercased), which is the layout OpenZeppelin's `MerkleProof` verifies.
+`op` is one of `==`, `!=`, `>=`, `<=`, `>`, `<`. A call that reverts counts as a broken rule. The rules root is a sorted-pair keccak Merkle root over the keccak hash of each rule's canonical JSON (keys sorted, addresses lowercased), the layout OpenZeppelin's `MerkleProof` verifies.
 
-### Bundle
+### Uniswap v4 hooks (0.2.0)
+
+A hook can lose a pool's money without any view function changing. For those, an operand can be a **probe**: a number the engine measures by trading against the pool through a fixed helper contract.
+
+```json
+{
+  "probe": {
+    "kind": "uniswap-v4",
+    "measure": "withdrawable",
+    "manager": "0x…",
+    "pool": { "currency0": "0x0000000000000000000000000000000000000000", "currency1": "0x…", "fee": 3000, "tickSpacing": 60, "hooks": "0x…" },
+    "hookData": "0x"
+  }
+}
+```
+
+| `measure` | Value |
+|---|---|
+| `swap-shortfall` | What exact-input swaps in both directions paid beyond their input, plus what they received below the quote from `quoter` (Uniswap's V4Quoter). |
+| `withdrawable` | `1` when a full-range position comes out whole, `0` when removing it reverts. |
+| `hook-excess` | Pool currency the hook gained over two swaps and a full withdrawal beyond `feeBps` of the flow, valued in `currency1`. |
+| `swappable` | `1` when an exact-input swap in each direction completes. |
+
+Before the bundle runs, the engine places the probe at `0x5a99e70000000000000000000000000000000001`, funds it, and seeds one full-range position per pool, creating the pool at a 1:1 price if it does not exist. Each measurement runs inside a call that reverts with its result, so it leaves no state behind. Rules without probes replay exactly as before.
+
+`expandPack` in `src/packs.ts` writes the four standard hook rules for a pool on Robinhood Chain or Elysium. They hash into the rules root like any other rule. The probe's bytecode is part of the engine: `bun run build:v4` rebuilds it from `src/v4/`, and the tests check that the committed copy matches its source.
+
+## Bundles
+
+### Version 1
 
 ```json
 {
@@ -88,40 +162,118 @@ Each rule compares two operands. An operand is a view call or a constant.
 }
 ```
 
+- `chainId` is the chain the target lives on. It is part of the bundle hash, so a finding claimed for one chain cannot be replayed against another.
 - `attacker` must have no transactions and no code at `forkBlock`, and must hold no owner, admin or default admin role on the target.
 - The attacker starts with 1,000 ETH for gas and value, and nothing else. Every other asset has to be obtained inside the bundle.
-- Each call is one transaction; call `i` is sent with nonce `i`. At most 24 calls.
-- `claim` is either a declared rule that held before the bundle and fails after it, or `{ "kind": "balance", "token": "eth" | "0x…" }`: the attacker ends with more of that asset than it started with.
+- Each call is one transaction, and call `i` is sent with nonce `i`. At most 24 calls.
+- `claim` is either a declared rule that held before the bundle and fails after it, or `{ "kind": "balance", "token": "eth" | "0x…" }`. From 0.2.0 a balance claim confirms when the attacker ends with more of the asset, the watched contract ends with less of it (or the asset is the watched contract's own token), and no other asset the attacker holds fell.
 
-### Measurement and result hash
+### Version 2 (0.2.0)
 
-The engine records the attacker's freshness and privileges, each transaction's status and gas, every rule before and after, and the attacker's balance of ETH and each watched token. Gas price and base fee are zero on the fork. Right after forking, the engine mines one empty block one second after the pinned block and measures from there; transactions follow at one-second intervals. The measurement is therefore identical on every machine, and the fork works on chains whose headers carry no blob fields, such as Arbitrum Orbit chains like Robinhood Chain. The result hash is the keccak hash of its canonical JSON.
+Version 2 adds one phase that runs before the attacker's calls, always from an account other than the attacker. A bundle carries one of the two.
+
+**Code that is not deployed yet.** A pull request check attacks contracts before they exist on chain:
+
+```json
+{
+  "version": 2,
+  "chainId": 4663,
+  "target": "0x…",
+  "forkBlock": 124316004,
+  "deployer": "0x…",
+  "deploy": [
+    { "create": "0x6080…", "data": "0x", "value": "0" },
+    { "to": "0x…", "data": "0xc4d66de8…", "value": "0" }
+  ],
+  "attacker": "0x…",
+  "calls": [{ "to": "0x…", "data": "0x…", "value": "0" }],
+  "claim": { "kind": "invariant", "invariantId": "owner-fixed" }
+}
+```
+
+- `deployer` must have no transactions and no code at `forkBlock`, and must differ from `attacker`: a contract the attacker deployed would make the attacker its owner.
+- The deployer is funded with exactly the ETH its calls send, and sends them first, with nonces from 0, so contract addresses are known in advance. At most 32 deploy calls.
+- Every deploy call must succeed. Roles, rules and balances are measured from the deployed state.
+
+**An upgrade queued in a timelock.** A `setup` names an operation pending in an OpenZeppelin `TimelockController` (v4.9 or v5):
+
+```json
+{
+  "version": 2,
+  "chainId": 4663,
+  "target": "0x…",
+  "forkBlock": 124316004,
+  "setup": {
+    "timelock": "0x…",
+    "targets": ["0x…"],
+    "values": ["0"],
+    "payloads": ["0x3659cfe6…"],
+    "predecessor": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "salt": "0x…",
+    "executor": "0x…"
+  },
+  "attacker": "0x…",
+  "calls": [{ "to": "0x…", "data": "0x…", "value": "0" }],
+  "claim": { "kind": "invariant", "invariantId": "assets-floor" }
+}
+```
+
+- The operation must be pending at `forkBlock` (matched as `schedule` or `scheduleBatch`). Anything else is refused, so a setup can only apply what the timelock's proposers queued.
+- The engine moves time to the operation's ready timestamp and executes it from `executor`, which must hold `EXECUTOR_ROLE`. When that role is open to everyone, `executor` may be left out and a fixed setup account runs it.
+- An attacker holding any role on the timelock counts as privileged and cannot confirm.
+
+A bundle with neither phase must say `"version": 1`, so an engine that predates version 2 refuses the bundle instead of silently skipping the phase.
+
+## Measurement and result hash
+
+The measurement records:
+
+- the attacker's freshness and privileges;
+- `deploy`, the deployer's transactions, or `setup`, the queued operation as executed (version 2 only);
+- each transaction's status, gas and created address;
+- every rule before and after the bundle;
+- `balances`, the attacker's ETH and each watched token, and `target`, the watched contract's holdings of the same assets;
+- `probes`, the pools seeded for probe operands, when a rule uses one;
+- whether the claim is confirmed, and why;
+- `hypercore`, when the replay reached HyperCore.
+
+Gas price and base fee are zero on the fork. Right after forking, the engine mines one empty block one second after the pinned block and measures from there, and transactions follow at one-second intervals. The measurement is therefore identical on every machine, and the fork works on Arbitrum Orbit chains such as Robinhood Chain, whose headers carry no blob fields. The result hash is the keccak hash of the measurement's canonical JSON. Optional fields are left out when empty, so results without them hash as they did before the fields existed.
+
+## HyperCore and `evm_only` (0.2.0)
+
+On HyperEVM (chain 999), its testnet (998) and Elysium (99901), contracts can reach HyperCore through the read precompiles from `0x…0800` to `0x…08ff`, the CoreWriter at `0x3333…3333` and the system address `0x2222…2222`. A fork cannot copy HyperCore, so on those chains the engine traces every transaction and rule read, and lists any of those addresses it reached in `hypercore`. Such a replay can confirm on EVM state, but `passes` is false: Checkers vote it down, and the owner receives it as an advisory tagged `evm_only`. Forks of HyperEVM use its 30M block gas limit.
 
 ## Use as a library
 
 ```ts
-import { fork, replay, resultHash, bundle } from "@sapper-agents/replay";
+import { bundle, fork, passes, replay, resultHash } from "@sapper-agents/replay";
 
+const b = bundle.parse(await Bun.file("bundle.json").json());
 const lab = await fork({ upstream: process.env.RPC_URL!, block: b.forkBlock, chainId: b.chainId });
-const measurement = await replay(lab, bundle.parse(b), rules, watchTokens);
-console.log(measurement.confirmed, resultHash(measurement));
-await lab.stop();
+try {
+  const measurement = await replay(lab, b, rules, watchTokens);
+  console.log(passes(measurement), resultHash(measurement));
+} finally {
+  await lab.stop();
+}
 ```
 
 ## Tests
 
 ```sh
-bun run fixtures   # compiles the test contracts with Foundry
-bun test
+bun run fixtures   # compiles the test contracts and reads Uniswap v4's code from Robinhood Chain
 bun run typecheck
+bun test
 ```
 
-The suite seeds ten deliberately vulnerable contracts covering common bug classes (a re-runnable initializer, an unprotected setter, reentrancy, unbacked redemptions, signature replay, an unchecked underflow, an arbitrary external call, an unauthenticated delegatecall, a spot-price oracle and an upgrade that drops an access check) and checks that each reproduces from a fresh account, that replay is deterministic across forks, and that privileged accounts and no-op bundles never confirm. These contracts exist only for testing. Never deploy them.
+`bun run fixtures` copies Uniswap's PoolManager and V4Quoter from Robinhood Chain into `fixtures/out` and checks each against its recorded code hash. Set `RPC_URL_4663` to read them from another endpoint.
+
+The suite seeds ten deliberately vulnerable contracts covering common bug classes (a re-runnable initializer, an unprotected setter, reentrancy, unbacked redemptions, signature replay, an unchecked underflow, an arbitrary external call, an unauthenticated delegatecall, a spot-price oracle and an upgrade that drops an access check) and seven vulnerable Uniswap v4 hooks. It checks that each reproduces from a fresh account, that replays are deterministic across forks, that privileged accounts and harmless bundles never confirm, that version 1 bundle hashes never move, and that queued upgrades, undeployed code and HyperCore reads replay as described above. These contracts exist only for testing. Never deploy them.
 
 ## Related
 
-- [sapper-contracts](https://github.com/sapper-agents/sapper-contracts): the on-chain registry, bounty pot, Checker network and settlement gate.
-- [sapperagents.com](https://sapperagents.com)
+- [sapper-contracts](https://github.com/sapper-agents/sapper-contracts): the opt-in registry, bounty pot, Checker network and settlement gate.
+- [Status](https://sapperagents.com/status) and [sapperagents.com](https://sapperagents.com).
 
 ## License
 

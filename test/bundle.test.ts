@@ -1,0 +1,41 @@
+import { expect, test } from "bun:test";
+import { bundle, bundleHash, type Bundle } from "../src/bundle";
+
+const A = "0x00000000000000000000000000000000000000AA", B = "0x00000000000000000000000000000000000000bB", D = "0x00000000000000000000000000000000000000dd";
+const plain = { version: 1, chainId: 4663, target: A, forkBlock: 10, attacker: B, calls: [{ to: A, data: "0x1234" }], claim: { kind: "invariant", invariantId: "a" } } as const;
+
+// Hashes computed with the version 1 schema before version 2 existed. Findings already claimed on chain carry
+// these, so they must never move.
+test("version 1 bundles hash as they did before version 2", () => {
+  const cases: [unknown, string][] = [
+    [plain, "0xc582e61b8cb57d1eb9147c5c3db091077349a497bc6f063b06ee76b546f8c83d"],
+    [{ version: 1, chainId: 99901, target: A.toLowerCase(), forkBlock: 0, attacker: B, calls: [{ create: "0x6080", value: "5" }, { to: A }], claim: { kind: "balance", token: "eth" } }, "0xc5b4bcb8650e80aed5c9777c29f018a575f044d25a8ed68c62f0b37a79e7250d"],
+    [{ version: 1, chainId: 8453, target: A, forkBlock: 123456789, attacker: B, calls: [{ to: A, data: "0x", value: "0" }], claim: { kind: "balance", token: D } }, "0x6f39ff467a1842a947029f2a49d73ff54edf2d8638afae66d0acd03b41b650d8"],
+    [{ version: 1, chainId: 1, target: A, forkBlock: 7, attacker: B, calls: Array.from({ length: 24 }, () => ({ to: A, data: "0xdeadbeef", value: "1" })), claim: { kind: "invariant", invariantId: "x-y" } }, "0xed2f5b7ccfff7ae7d282f4449defabeb172a033f0ed67bc074e842924f954700"],
+  ];
+  for (const [b, hash] of cases) expect(bundleHash(b as unknown as Bundle)).toBe(hash as `0x${string}`);
+});
+
+test("version 2 carries deploy calls from a deployer that is not the attacker", () => {
+  const v2 = { ...plain, version: 2, deployer: D, deploy: [{ create: "0x60" }] };
+  expect(bundle.safeParse(v2).success).toBe(true);
+  expect(bundleHash(v2 as unknown as Bundle)).not.toBe(bundleHash(plain as unknown as Bundle));
+  const refused = (b: unknown) => bundle.safeParse(b).error?.issues.map((i) => i.message).join("; ");
+  expect(refused({ ...plain, deployer: D, deploy: [{ create: "0x60" }] })).toContain("version 2 has deploy calls");
+  expect(refused({ ...plain, version: 2 })).toContain("version 2 has deploy calls");
+  expect(refused({ ...plain, version: 2, deploy: [{ create: "0x60" }] })).toContain("come with their deployer");
+  expect(refused({ ...v2, deployer: B })).toContain("different accounts");
+  expect(refused({ ...plain, version: 3 })).toBeDefined();
+});
+
+test("version 2 carries a queued timelock operation instead of deploy calls", () => {
+  const word = `0x${"00".repeat(32)}`;
+  const setup = { timelock: D, targets: [A], values: ["0"], payloads: ["0x3659cfe6"], predecessor: word, salt: word };
+  const v2 = { ...plain, version: 2, setup };
+  expect(bundle.safeParse(v2).success).toBe(true);
+  expect(bundleHash(v2 as unknown as Bundle)).not.toBe(bundleHash(plain as unknown as Bundle));
+  const refused = (b: unknown) => bundle.safeParse(b).error?.issues.map((i) => i.message).join("; ");
+  expect(refused({ ...plain, setup })).toContain("version 2 has deploy calls or a setup");
+  expect(refused({ ...v2, deployer: B.replace("bB", "ee"), deploy: [{ create: "0x60" }] })).toContain("not both");
+  expect(refused({ ...v2, setup: { ...setup, values: ["0", "1"] } })).toContain("same length");
+});

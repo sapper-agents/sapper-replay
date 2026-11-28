@@ -14,9 +14,9 @@ export const KEYS = [
 
 export const CHAIN_ID = 4663;
 
-export async function startChain(port?: number) {
+export async function startChain(port?: number, chainId = CHAIN_ID) {
   const p = port ?? 20000 + Math.floor(Math.random() * 20000);
-  const proc = Bun.spawn(["anvil", "--port", String(p), "--chain-id", String(CHAIN_ID), "--silent", "--host", "127.0.0.1"], { stdout: "ignore", stderr: "ignore" });
+  const proc = Bun.spawn(["anvil", "--port", String(p), "--chain-id", String(chainId), "--silent", "--host", "127.0.0.1"], { stdout: "ignore", stderr: "ignore" });
   const url = `http://127.0.0.1:${p}`;
   for (let i = 0; i < 100; i++) {
     try {
@@ -25,7 +25,7 @@ export async function startChain(port?: number) {
     } catch {}
     await Bun.sleep(50);
   }
-  const chain = { id: CHAIN_ID, name: "local", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [url] } } } as const;
+  const chain = { id: chainId, name: "local", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [url] } } } as const;
   const transport = http(url);
   const pub = createPublicClient({ chain, transport, pollingInterval: 50 }) as PublicClient;
   const test = createTestClient({ chain, mode: "anvil", transport });

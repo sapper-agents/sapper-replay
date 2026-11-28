@@ -14,11 +14,16 @@ export type ReceiptBody = {
   toolCallsHash: Hex;
   costMicros: number;
   outputHash: Hex;
+  // Labels on the step, such as "evm_only". Hashed only when there are any, so untagged receipts keep their hashes.
+  tags?: string[] | null;
+  // Facts a step decided on, such as the price rounds behind a severity. Hashed only when present, so
+  // receipts written before it existed keep their hashes.
+  payload?: Record<string, unknown> | null;
 };
 
 export const ZERO = `0x${"00".repeat(32)}` as Hex;
 
-export const receiptHash = (r: ReceiptBody) => keccak256(toBytes(canonicalJson(r)));
+export const receiptHash = ({ tags, ...r }: ReceiptBody) => keccak256(toBytes(canonicalJson({ ...r, payload: r.payload ?? undefined, ...(tags?.length ? { tags } : {}) })));
 
 export const hashText = (s: string) => keccak256(toBytes(s));
 

@@ -1,11 +1,13 @@
 import { decodeFunctionResult, encodeFunctionData, keccak256, parseAbiItem, toBytes, type AbiFunction, type Address, type Hex, type PublicClient } from "viem";
 import { z } from "zod";
+import { normalizeProbe, probeCall, probeOperand, type Probe } from "./probe";
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 
 const operand = z.union([
   z.object({ call: z.object({ target: addr, fn: z.string().min(10), args: z.array(z.string()).default([]) }) }),
   z.object({ const: z.string().regex(/^-?\d+$/) }),
+  probeOperand,
 ]);
 
 export const rule = z.object({
@@ -34,7 +36,8 @@ export const canonicalJson = canonical;
 export const hashJson = (value: unknown) => keccak256(toBytes(canonical(value)));
 
 export function normalize(r: Rule): Rule {
-  const norm = (o: Operand): Operand => ("call" in o ? { call: { ...o.call, target: o.call.target.toLowerCase(), fn: o.call.fn.trim() } } : o);
+  const norm = (o: Operand): Operand =>
+    "call" in o ? { call: { ...o.call, target: o.call.target.toLowerCase(), fn: o.call.fn.trim() } } : "probe" in o ? { probe: normalizeProbe(o.probe) } : o;
   return { ...r, lhs: norm(r.lhs), rhs: norm(r.rhs) };
 }
 
@@ -83,8 +86,37 @@ function toBig(value: unknown): bigint {
   throw new Error(`unsupported rule value ${String(value)}`);
 }
 
+export const probesIn = (rules: Rule[]): Probe[] => rules.flatMap((r) => [r.lhs, r.rhs]).flatMap((o) => ("probe" in o ? [o.probe] : []));
+
+async function readProbe(client: PublicClient, p: Probe, blockNumber?: bigint) {
+  const { to, data } = probeCall(p);
+  try {
+    const res = await client.call({ to, data, blockNumber });
+    return BigInt(res.data ?? "0x").toString();
+  } catch {
+    return "revert";
+  }
+}
+
+// The eth_call a rule operand makes, or null for a constant or an operand that cannot be encoded.
+export function operandCall(o: Operand): { to: Address; data: Hex } | null {
+  if ("const" in o) return null;
+  if ("probe" in o) {
+    const { to, data } = probeCall(o.probe);
+    return { to, data };
+  }
+  try {
+    const fn = parseFn(o.call.fn);
+    const args = fn.inputs.map((input, i) => coerceArg(input.type, o.call.args[i] ?? ""));
+    return { to: o.call.target as Address, data: encodeFunctionData({ abi: [fn], args }) };
+  } catch {
+    return null;
+  }
+}
+
 export async function readOperand(client: PublicClient, o: Operand, blockNumber?: bigint): Promise<string> {
   if ("const" in o) return o.const;
+  if ("probe" in o) return readProbe(client, o.probe, blockNumber);
   const fn = parseFn(o.call.fn);
   const args = fn.inputs.map((input, i) => coerceArg(input.type, o.call.args[i] ?? ""));
   try {

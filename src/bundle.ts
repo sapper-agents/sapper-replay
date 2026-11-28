@@ -3,6 +3,8 @@ import { hashJson } from "./rules";
 
 const addr = z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform((a) => a.toLowerCase() as `0x${string}`);
 const hex = z.string().regex(/^0x([0-9a-fA-F]{2})*$/) as z.ZodType<`0x${string}`>;
+const word = z.string().regex(/^0x[0-9a-fA-F]{64}$/).transform((w) => w.toLowerCase() as `0x${string}`);
+const uint = z.string().regex(/^\d+$/);
 
 export const call = z
   .object({
@@ -22,18 +24,51 @@ export const claim = z.discriminatedUnion("kind", [
 // nothing a real unprivileged account could not also hold.
 export const ATTACKER_ETH = 1000n * 10n ** 18n;
 export const MAX_CALLS = 24;
+export const MAX_DEPLOY = 32;
+export const MAX_SETUP_CALLS = 32;
 
-export const bundle = z.object({
-  version: z.literal(1),
-  chainId: z.number().int(),
-  target: addr,
-  forkBlock: z.number().int().nonnegative(),
-  attacker: addr,
-  calls: z.array(call).min(1).max(MAX_CALLS),
-  claim,
-});
+// An operation queued in an OpenZeppelin TimelockController and not yet executed. The replay
+// executes it as the timelock would, from an account holding EXECUTOR_ROLE (`executor`, or a fixed
+// setup account when the role is open), before the attacker's calls run. It must match an operation
+// that is pending at `forkBlock`, so a bundle can only test what the timelock's proposers queued.
+export const setup = z
+  .object({
+    timelock: addr,
+    targets: z.array(addr).min(1).max(MAX_SETUP_CALLS),
+    values: z.array(uint).min(1).max(MAX_SETUP_CALLS),
+    payloads: z.array(hex).min(1).max(MAX_SETUP_CALLS),
+    predecessor: word,
+    salt: word,
+    executor: addr.optional(),
+  })
+  .refine((s) => s.targets.length === s.values.length && s.targets.length === s.payloads.length, "setup targets, values and payloads have the same length");
+
+// Version 2 runs one phase before the attacker's calls, always from an account that is not the attacker:
+// `deploy`, the creations and setup calls of code that is not on chain yet, sent by a fresh `deployer`
+// (deploying from the attacker would make it the owner of what it attacks); or `setup`, an operation queued in a
+// timelock, executed as the timelock would. Roles, rules and balances are measured from the state the phase
+// leaves. A bundle with neither stays version 1, byte for byte, so an engine that predates version 2 refuses what
+// it cannot replay rather than dropping a field it does not know.
+export const bundle = z
+  .object({
+    version: z.union([z.literal(1), z.literal(2)]),
+    chainId: z.number().int(),
+    target: addr,
+    forkBlock: z.number().int().nonnegative(),
+    deployer: addr.optional(),
+    deploy: z.array(call).min(1).max(MAX_DEPLOY).optional(),
+    setup: setup.optional(),
+    attacker: addr,
+    calls: z.array(call).min(1).max(MAX_CALLS),
+    claim,
+  })
+  .refine((b) => Boolean(b.deployer) === Boolean(b.deploy), "deploy calls come with their deployer, and a deployer with deploy calls")
+  .refine((b) => !(b.deploy && b.setup), "a bundle deploys new code or applies a queued operation, not both")
+  .refine((b) => (b.version === 2) === Boolean(b.deploy || b.setup), "version 2 has deploy calls or a setup; version 1 has neither")
+  .refine((b) => b.deployer !== b.attacker, "the deployer and the attacker are different accounts");
 
 export type Bundle = z.infer<typeof bundle>;
 export type BundleCall = z.infer<typeof call>;
+export type Setup = z.infer<typeof setup>;
 
 export const bundleHash = (b: Bundle) => hashJson(bundle.parse(b));

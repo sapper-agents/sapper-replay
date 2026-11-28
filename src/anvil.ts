@@ -1,4 +1,5 @@
-import { createPublicClient, createTestClient, http, type PublicClient, type TestClient } from "viem";
+import { tmpdir } from "node:os";
+import { createPublicClient, createTestClient, http, type Hex, type PublicClient, type TestClient, type TransactionReceipt } from "viem";
 
 export type Fork = {
   url: string;
@@ -12,6 +13,10 @@ export type Fork = {
   test: TestClient<"anvil">;
   stop: () => Promise<void>;
 };
+
+// Block gas limits that differ from anvil's default. HyperEVM's large blocks allow 30M gas; a fork with anvil's
+// default would accept transactions the chain refuses.
+export const FORK_GAS_LIMITS: Record<number, number> = { 999: 30_000_000 };
 
 async function freePort() {
   const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
@@ -33,9 +38,24 @@ async function ready(url: string, proc: Bun.Subprocess, timeoutMs: number) {
   throw new Error("anvil did not start in time");
 }
 
+type ForkOpts = { upstream: string; block: number; chainId: number; timeoutMs?: number };
+
+// Startup fetches the pinned block from the upstream; public archive endpoints drop the odd request.
+async function start(opts: ForkOpts, attempts = 3) {
+  for (let i = 1; ; i++) {
+    try {
+      return await launch(opts);
+    } catch (err) {
+      if (i >= attempts) throw err;
+      await Bun.sleep(1000 * i);
+    }
+  }
+}
+
 // Every fork runs with zero gas price and base fee so ETH balance deltas measure value moved, not gas burned.
-export async function fork(opts: { upstream: string; block: number; chainId: number; timeoutMs?: number }): Promise<Fork> {
+async function launch(opts: ForkOpts) {
   const port = await freePort();
+  const gasLimit = FORK_GAS_LIMITS[opts.chainId];
   const proc = Bun.spawn(
     [
       process.env.ANVIL_BIN ?? "anvil",
@@ -47,37 +67,63 @@ export async function fork(opts: { upstream: string; block: number; chainId: num
       "--gas-price", "0",
       "--base-fee", "0",
       "--disable-min-priority-fee",
+      ...(gasLimit ? ["--gas-limit", String(gasLimit)] : []),
       "--no-storage-caching",
       "--silent",
     ],
-    { stdout: "ignore", stderr: "pipe" },
+    // anvil gets nothing from the caller's environment, which may hold keys.
+    { stdout: "ignore", stderr: "pipe", env: { PATH: process.env.PATH ?? "", HOME: tmpdir() } },
   );
   const url = `http://127.0.0.1:${port}`;
   try {
     await ready(url, proc, opts.timeoutMs ?? 30_000);
   } catch (err) {
     proc.kill();
-    throw err;
+    const stderr = (await new Response(proc.stderr).text()).trim().split("\n").at(-1) ?? "";
+    throw new Error(`${(err as Error).message}${stderr ? `: ${stderr.slice(0, 300)}` : ""}`);
   }
+  return { proc, url };
+}
+
+// A bundle names its chain and the hash covers it, so a fork of the wrong chain (a misconfigured RPC) must fail
+// loudly instead of measuring another chain's state.
+async function assertUpstreamChain(upstream: string, chainId: number) {
+  const served = await createPublicClient({ transport: http(upstream, { timeout: 15_000, retryCount: 2 }) }).getChainId();
+  if (served !== chainId) throw new Error(`upstream RPC serves chain ${served}, the fork needs chain ${chainId}`);
+}
+
+export async function fork(opts: ForkOpts): Promise<Fork> {
+  await assertUpstreamChain(opts.upstream, opts.chainId);
+  const { proc, url } = await start(opts);
   const transport = http(url, { timeout: 60_000 });
   const chain = { id: opts.chainId, name: "fork", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [url] } } } as const;
   const pub = createPublicClient({ chain, transport, pollingInterval: 50 }) as PublicClient;
   const test = createTestClient({ chain, mode: "anvil", transport });
-  const pinned = await pub.getBlock({ blockNumber: BigInt(opts.block) });
-  await test.setNextBlockTimestamp({ timestamp: pinned.timestamp + 1n });
-  await test.mine({ blocks: 1 });
-  return {
-    url,
-    block: opts.block,
-    base: opts.block + 1,
-    chainId: opts.chainId,
-    pub,
-    test,
-    stop: async () => {
-      proc.kill();
-      await proc.exited;
-    },
+  const stop = async () => {
+    proc.kill();
+    await proc.exited;
   };
+  try {
+    const pinned = await pub.getBlock({ blockNumber: BigInt(opts.block) });
+    await test.setNextBlockTimestamp({ timestamp: pinned.timestamp + 1n });
+    await test.mine({ blocks: 1 });
+  } catch (err) {
+    await stop();
+    throw err;
+  }
+  return { url, block: opts.block, base: opts.block + 1, chainId: opts.chainId, pub, test, stop };
+}
+
+// Polls for the receipt of a transaction sent to the fork. A transaction that touches much remote state can stay
+// pending for seconds while anvil fetches it, and viem's waitForTransactionReceipt then stops looking.
+export async function mined(fork: Pick<Fork, "pub">, hash: Hex, timeoutMs = 600_000): Promise<TransactionReceipt> {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    const receipt = await fork.pub.getTransactionReceipt({ hash }).catch(() => null);
+    if (receipt) return receipt;
+    if (Date.now() > deadline) throw new Error(`transaction ${hash} was not mined within ${timeoutMs / 1000} s`);
+    await Bun.sleep(50);
+  }
 }
 
 // Methods a lab caller may send to a fork. Anything that could reach a real network or sign is absent.

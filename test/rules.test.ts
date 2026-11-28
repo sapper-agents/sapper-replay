@@ -33,3 +33,13 @@ test("commitments bind the checker, the vote and the salt", () => {
   expect(commitmentOf(f, c, true, r, s)).not.toBe(commitmentOf(f, c, false, r, s));
   expect(commitmentOf(f, c, true, r, s)).not.toBe(commitmentOf(f, "0x00000000000000000000000000000000000000c2", true, r, s));
 });
+
+// The hash pinned here was computed with v0.1.0, before receipts carried tags or a payload.
+test("receipts without tags or payload keep their hashes", () => {
+  const body: ReceiptBody = { jobId: "j", findingId: null, step: 0, role: "breaker", agent: "0x1", action: "a", prevHash: ZERO, inputHash: ZERO, modelId: "", toolCallsHash: ZERO, costMicros: 0, outputHash: ZERO };
+  expect(receiptHash(body)).toBe("0xdea30bbf592c26f11dcd0a305ccf923df41fc0813c57af6ab903ea4598ccf36c");
+  expect(receiptHash({ ...body, tags: null, payload: null })).toBe(receiptHash(body));
+  expect(receiptHash({ ...body, tags: [] })).toBe(receiptHash(body));
+  expect(receiptHash({ ...body, tags: ["evm_only"] })).not.toBe(receiptHash(body));
+  expect(receiptHash({ ...body, payload: { rounds: [1] } })).not.toBe(receiptHash(body));
+});
