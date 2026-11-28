@@ -23,7 +23,7 @@ export const FORK_GAS_LIMITS: Record<number, number> = { 998: 30_000_000, 999: 3
 export const UPSTREAM_TIMEOUT_MS = 30_000;
 export const UPSTREAM_RETRIES = 3;
 
-async function freePort() {
+export async function freePort() {
   const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const port = server.port;
   server.stop(true);

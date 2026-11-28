@@ -26,7 +26,7 @@ beforeAll(async () => {
   await Bun.write(join(dir, "prices.json"), JSON.stringify({ eth: { usd: 3000, decimals: 18 } }));
 }, 60_000);
 afterAll(async () => {
-  chain.stop();
+  await chain?.stop();
   await rm(dir, { recursive: true, force: true });
 });
 

@@ -25,10 +25,7 @@ beforeAll(async () => {
   [elysium, robinhood] = await Promise.all([startChain(undefined, ELYSIUM), startChain(undefined, CHAIN_ID)]);
   await Promise.all([setup(elysium, ELYSIUM), setup(robinhood, CHAIN_ID)]);
 }, 60_000);
-afterAll(() => {
-  elysium?.stop();
-  robinhood?.stop();
-});
+afterAll(() => Promise.all([elysium?.stop(), robinhood?.stop()]));
 
 const fresh = () => privateKeyToAccount(generatePrivateKey()).address.toLowerCase() as Address;
 

@@ -39,9 +39,9 @@ beforeAll(async () => {
     claim: { kind: "invariant", invariantId: "value-fixed" },
   };
 }, 30_000);
-afterAll(() => {
+afterAll(async () => {
   proxy?.stop(true);
-  chain?.stop();
+  await chain?.stop();
 });
 
 async function run() {

@@ -19,10 +19,7 @@ beforeAll(async () => {
   scenario = (await seed(base))[0]!;
   block = Number(await base.pub.getBlockNumber());
 }, 60_000);
-afterAll(() => {
-  base.stop();
-  home.stop();
-});
+afterAll(() => Promise.all([base?.stop(), home?.stop()]));
 
 const fresh = () => privateKeyToAccount(generatePrivateKey()).address.toLowerCase() as Address;
 

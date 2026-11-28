@@ -1,5 +1,6 @@
 import { createPublicClient, createTestClient, createWalletClient, http, type Abi, type Address, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { freePort, ready } from "../src/anvil";
 
 // Anvil's published development keys; they only ever sign on local test chains.
 export const KEYS = [
@@ -15,22 +16,25 @@ export const KEYS = [
 export const CHAIN_ID = 4663;
 
 export async function startChain(port?: number, chainId = CHAIN_ID, args: string[] = []) {
-  const p = port ?? 20000 + Math.floor(Math.random() * 20000);
+  const p = port ?? (await freePort());
   const proc = Bun.spawn(["anvil", "--port", String(p), "--chain-id", String(chainId), "--silent", "--host", "127.0.0.1", ...args], { stdout: "ignore", stderr: "ignore" });
   const url = `http://127.0.0.1:${p}`;
-  for (let i = 0; i < 100; i++) {
-    try {
-      const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' });
-      if (r.ok) break;
-    } catch {}
-    await Bun.sleep(50);
+  const stop = async () => {
+    proc.kill();
+    await proc.exited;
+  };
+  try {
+    await ready(url, proc, 10_000, chainId);
+  } catch (err) {
+    await stop();
+    throw err;
   }
   const chain = { id: chainId, name: "local", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [url] } } } as const;
   const transport = http(url);
   const pub = createPublicClient({ chain, transport, pollingInterval: 50 }) as PublicClient;
   const test = createTestClient({ chain, mode: "anvil", transport });
   const wallet = (i: number) => createWalletClient({ chain, transport, pollingInterval: 50, account: privateKeyToAccount(KEYS[i]!) });
-  return { url, pub, test, wallet, stop: () => proc.kill() };
+  return { url, pub, test, wallet, stop };
 }
 
 export type Chain = Awaited<ReturnType<typeof startChain>>;

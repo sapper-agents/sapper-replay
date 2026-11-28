@@ -16,7 +16,7 @@ test("forks of HyperEVM and its testnet take the large-block gas limit, not the 
         await f.stop();
       }
     } finally {
-      upstream.stop();
+      await upstream.stop();
     }
   }
 }, 60_000);
@@ -54,6 +54,6 @@ test("waiting for anvil refuses an answer from another chain or after the proces
     await expect(ready(other.url, proc, 5_000, 8453)).rejects.toThrow("anvil exited");
   } finally {
     proc.kill();
-    other.stop();
+    await other.stop();
   }
 }, 30_000);
