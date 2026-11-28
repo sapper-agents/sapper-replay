@@ -42,7 +42,7 @@ test("a broken rule rates at its owner's severity, High unless set", () => {
   expect(rate(b, m([["eth", 0n]], [["eth", 0n]], ["a"]), rule("Medium"), prices).severity).toBe("Medium");
 });
 
-test("a dispute ballot keeps, lowers or rejects from the replay", () => {
+test("a dispute ballot keeps the rating, lowers it to the rubric's or rules a duplicate", () => {
   expect(ballot("Critical", "High", false)).toEqual({ ruling: "Lower", severity: "High" });
   expect(ballot("High", "Critical", false)).toEqual({ ruling: "Keep", severity: "High" });
   expect(ballot("Medium", "Low", true)).toEqual({ ruling: "Duplicate", severity: "Medium" });

@@ -120,7 +120,7 @@ describe("uniswap v4 hook pack", () => {
     expect(m.reason).toContain("fell");
   }, 60_000);
 
-  test("pack rules survive the rule schema and hash the same after normalizing", () => {
+  test("pack rules pass the rule schema with the same root, and bad pack input is refused", () => {
     const pack = expandPack({ id: "uniswap-v4-hooks", pool: { ...scenarios[0]!.pool, hooks: scenarios[0]!.pool.hooks.toUpperCase().replace("0X", "0x") }, hookFeeBps: 25 }, scenarios[0]!.target, 4663);
     if ("error" in pack) throw new Error(pack.error);
     const parsed = pack.rules.map((r) => normalize(rule.parse(JSON.parse(JSON.stringify(r)))));

@@ -42,7 +42,7 @@ async function run(chain: Chain, chainId: number, calls: Bundle["calls"], rules:
 
 const call = (chainId: number, fn: string, args: unknown[] = []) => ({ to: at[chainId]!.target, data: encodeFunctionData({ abi: [parseAbiItem(`function ${fn}`)], args: args as never }), value: "0" });
 
-test("the HyperCore address set", () => {
+test("HyperCore is the read precompiles, the CoreWriter and the system address", () => {
   expect(isHyperCore("0x0000000000000000000000000000000000000800")).toBe(true);
   expect(isHyperCore(ORACLE_PX)).toBe(true);
   expect(isHyperCore("0x00000000000000000000000000000000000008ff")).toBe(true);
