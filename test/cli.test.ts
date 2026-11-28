@@ -14,10 +14,13 @@ let chain: Chain;
 let dir: string;
 let s: Scenario;
 let b: Bundle;
+let tokens: Address[];
 
 beforeAll(async () => {
   chain = await startChain();
-  s = (await seed(chain)).find((x) => x.name === "reentrant withdraw")!;
+  const scenarios = await seed(chain);
+  s = scenarios.find((x) => x.name === "reentrant withdraw")!;
+  tokens = scenarios.flatMap((x) => x.watchTokens);
   const attacker = privateKeyToAccount(generatePrivateKey()).address.toLowerCase() as Address;
   b = { version: 1, chainId: CHAIN_ID, target: s.target, forkBlock: Number(await chain.pub.getBlockNumber()), attacker, calls: await s.exploit(attacker), claim: s.claim as Bundle["claim"] };
   dir = await mkdtemp(join(tmpdir(), "sapper-replay-cli-"));
@@ -170,6 +173,12 @@ test("a replay that cannot run prints one line and exits 1", async () => {
   expect(err.trim().split("\n")).toHaveLength(1);
   expect(err).not.toContain("    at ");
 }, 30_000);
+
+test("repeated --tokens flags add up", async () => {
+  const [one, two, three] = tokens;
+  const { out } = await cli(["replay", "--bundle", join(dir, "bundle.json"), "--tokens", `${one},${two}`, "--tokens", three!], { RPC_URL: chain.url });
+  expect(JSON.parse(out).measurement.balances.map((x: { token: string }) => x.token)).toEqual(["eth", ...[one, two, three].sort()]);
+}, 60_000);
 
 test("a call the node rejects is measured and exits 2", async () => {
   const path = join(dir, "too-much.json");

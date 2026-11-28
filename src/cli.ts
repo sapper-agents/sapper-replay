@@ -14,7 +14,7 @@ const DEADLINE_S = 900;
 const usage = `sapper-replay: replay a Sapper reproduction bundle on a fork and print the measured result.
 
 Usage
-  sapper-replay replay --bundle bundle.json [--rules rules.json] [--rpc <archive rpc url>] [--tokens 0x..,0x..]
+  sapper-replay replay --bundle bundle.json [--rules rules.json] [--rpc <archive rpc url>] [--tokens 0x..,0x.. ...]
                        [--prices prices.json] [--rated <Critical|High|Medium|Low>] [--duplicate]
                        [--finding 0x.. --checker 0x.. --salt 0x..] [--deadline <seconds>]
   sapper-replay hash --bundle bundle.json
@@ -23,6 +23,7 @@ Usage
 The replay forks the bundle's chain at its pinned block, so the RPC must serve historical state for that chain.
 Without --rpc it reads RPC_URL_<chainId> (RPC_URL_8453 for Base, for example), then RPC_URL.
 
+--tokens takes watched token addresses separated by commas, and repeated flags add up.
 --prices rates the finding with the public rubric. --rated adds the dispute ballot for a finding rated at that
 severity, and --duplicate marks its root cause as already found. --finding, --checker and --salt add the
 commitments SapperCheckerNet expects. --deadline stops the replay and its fork after that many seconds
@@ -54,7 +55,7 @@ const options = {
     bundle: { type: "string" },
     rules: { type: "string" },
     rpc: { type: "string" },
-    tokens: { type: "string" },
+    tokens: { type: "string", multiple: true },
     prices: { type: "string" },
     rated: { type: "string" },
     duplicate: { type: "boolean" },
@@ -123,7 +124,7 @@ const deadline = values.deadline === undefined ? DEADLINE_S : /^[1-9]\d{0,4}$/.t
 const b = await readBundle(values.bundle);
 const rules = await readRules(values.rules);
 const table: Prices | undefined = values.prices ? await read(priceTable, values.prices, "--prices") : undefined;
-const tokens = values.tokens?.split(",").map((t) => t.trim()).filter(Boolean) ?? [];
+const tokens = (values.tokens ?? []).flatMap((t) => t.split(",")).map((t) => t.trim()).filter(Boolean);
 try {
   watchedAssets(tokens);
 } catch (err) {
