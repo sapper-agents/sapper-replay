@@ -22,7 +22,7 @@ flowchart LR
 | [`v0.1.0`](https://github.com/sapper-agents/sapper-replay/tree/v0.1.0) | Sapper on Robinhood Chain today | version 1 |
 | `main` (0.2.0) | the Elysium release of Sapper | versions 1 and 2 |
 
-A version 1 bundle has the same bundle hash in both. `v0.1.0` dropped stray `deployer`, `deploy` and `setup` keys from a version 1 bundle and hashed it without them; 0.2.0 refuses a version 1 bundle that carries any of them. Its result hash differs: from 0.2.0 every measurement also records the watched contract's balances, and a balance claim counts only when the watched contract lost what the attacker gained. To check a result committed on Robinhood Chain today, replay with `v0.1.0`.
+A version 1 bundle has the same bundle hash in both, and the same rules have the same root. `v0.1.0` dropped stray `deployer`, `deploy` and `setup` keys from a version 1 bundle and keys the rules format does not define, and read an operand with both `const` and `call` as the call; 0.2.0 refuses all of them. The result hash differs: from 0.2.0 every measurement also records the watched contract's balances and lists watched tokens and rules in a fixed order, and a balance claim counts only when the watched contract lost what the attacker gained. To check a result committed on Robinhood Chain today, replay with `v0.1.0`.
 
 ## Requirements
 
@@ -38,31 +38,36 @@ bun install
 
 ## Replay a disclosed finding
 
-When a finding on your contract is confirmed, Sapper seals a private disclosure to your disclosure key. It carries the finding's bundle as JSON (its `bundle` field), the measurement the Checkers agreed on, and a Foundry reproduction.
+When a finding on your contract is confirmed, Sapper seals a private disclosure to your disclosure key. It carries the finding's bundle as JSON (its `bundle` field), the measurement the Checkers agreed on, and a Foundry reproduction. Save the bundle as `bundle.json` and the rules you registered for the contract as `rules.json`.
 
-1. Save the bundle as `bundle.json` and the rules you registered for the contract as `rules.json`.
-2. Confirm it is the bundle that was claimed:
+### A finding on Robinhood Chain today
 
-   ```sh
-   bun src/cli.ts hash --bundle bundle.json
-   ```
+Sapper on Robinhood Chain computes every hash with `v0.1.0`, so check the finding with that version and its own commands:
 
-   The output equals the `bundleHash` that `SapperSettlementGate.finding(findingId)` returns. The gate's address is in [`deployments/4663.json`](https://github.com/sapper-agents/sapper-contracts/blob/main/deployments/4663.json).
-3. Confirm the rules are the ones you registered:
+```sh
+git checkout v0.1.0 && bun install
+bun src/cli.ts root --rules rules.json
+bun src/cli.ts replay --bundle bundle.json --rules rules.json --rpc <archive rpc url> --tokens <watched tokens>
+```
 
-   ```sh
-   bun src/cli.ts root --rules rules.json
-   ```
+- `root` prints the rules root. It equals the invariants root `SapperScope` holds for your contract.
+- `replay` forks the chain at the bundle's pinned block and prints the measurement. Its `measurement.bundleHash` equals the `bundleHash` that `SapperSettlementGate.finding(findingId)` returns, and its `resultHash` equals the `resultHash` the gate recorded when the Checkers reached consensus. The gate's address is in [`deployments/4663.json`](https://github.com/sapper-agents/sapper-contracts/blob/main/deployments/4663.json).
+- `v0.1.0` measures watched tokens and rules in the order you give them, and the order changes the result hash. Pass `--tokens` as the token addresses the disclosed measurement lists in `balances` after `eth`, in that order, comma separated and without spaces, and keep `rules.json` in the order of the measurement's `rules`.
+- `--rpc` is required. The exit code is `0` when the claim is confirmed and `2` when it is not. Any other failure, such as an RPC that does not answer, ends with a stack trace and exit code `1`: nothing was measured, so fix the cause and run it again.
 
-   The output equals the invariants root `SapperScope` holds for your contract.
-4. Replay it with the engine for its chain. For a finding on Robinhood Chain today:
+`git checkout main && bun install` returns to the current engine. Its `hash --bundle bundle.json` prints the same bundle hash for a version 1 bundle, but its result hash differs, as [Which version to run](#which-version-to-run) explains.
 
-   ```sh
-   git checkout v0.1.0 && bun install
-   bun src/cli.ts replay --bundle bundle.json --rules rules.json --rpc <archive rpc url> --tokens <watched tokens>
-   ```
+### A finding from the Elysium release on
 
-   Pass the watched tokens you registered as addresses, comma separated, in any order, because their balances are part of the measurement. The `resultHash` in the output equals the `resultHash` the gate recorded when the Checkers reached consensus. The exit code is `0` when the finding reproduces and `2` when it does not. It is `1` when the replay could not run, for example because of a bad argument or an RPC that failed mid-replay; the error is printed on one line, and nothing was measured, so fix the cause and run it again.
+Use `main` and the commands in [Command line (0.2.0)](#command-line-020):
+
+```sh
+bun src/cli.ts hash --bundle bundle.json
+bun src/cli.ts root --rules rules.json
+bun src/cli.ts replay --bundle bundle.json --rules rules.json --rpc <archive rpc url> --tokens <watched tokens>
+```
+
+`hash` prints the bundle hash and `root` the rules root, the values Sapper recorded for the finding. `replay` measures watched tokens and rules in a fixed order, so pass them in any order.
 
 The replay runs on a local fork. It sends nothing to the live chain and needs no key.
 
