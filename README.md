@@ -163,7 +163,7 @@ Before the bundle runs, the engine places the probe at `0x5a99e70000000000000000
 ```
 
 - `chainId` is the chain the target lives on. It is part of the bundle hash, so a finding claimed for one chain cannot be replayed against another.
-- `attacker` must have no transactions and no code at `forkBlock`, and must hold no owner, admin or default admin role on the target.
+- `attacker` must have no transactions and no code at `forkBlock`. It must not be the target's owner, pending owner, admin or default admin, its ERC-1967 proxy admin, or the owner of that admin.
 - The attacker starts with 1,000 ETH for gas and value, and nothing else. Every other asset has to be obtained inside the bundle.
 - Each call is one transaction, and call `i` is sent with nonce `i`. At most 24 calls.
 - `claim` is either a declared rule that held before the bundle and fails after it, or `{ "kind": "balance", "token": "eth" | "0x…" }`. From 0.2.0 a balance claim confirms when the attacker ends with more of the asset, the watched contract ends with less of it (or the asset is the watched contract's own token), and no other asset the attacker holds fell.
@@ -194,6 +194,7 @@ Version 2 adds one phase that runs before the attacker's calls, always from an a
 - `deployer` must have no transactions and no code at `forkBlock`, and must differ from `attacker`: a contract the attacker deployed would make the attacker its owner.
 - The deployer is funded with exactly the ETH its calls send, and sends them first, with nonces from 0, so contract addresses are known in advance. At most 32 deploy calls.
 - Every deploy call must succeed. Roles, rules and balances are measured from the deployed state.
+- No deploy call, and no log the deploy calls emit, may contain the attacker's address or the address of a contract its calls could create. A deployer can grant roles that no view function reveals.
 
 **An upgrade queued in a timelock.** A `setup` names an operation pending in an OpenZeppelin `TimelockController` (v4.9 or v5):
 
@@ -220,7 +221,7 @@ Version 2 adds one phase that runs before the attacker's calls, always from an a
 
 - The operation must be pending at `forkBlock` (matched as `schedule` or `scheduleBatch`). Anything else is refused, so a setup can only apply what the timelock's proposers queued.
 - The engine moves time to the operation's ready timestamp and executes it from `executor`, which must hold `EXECUTOR_ROLE`. When that role is open to everyone, `executor` may be left out and a fixed setup account runs it.
-- An attacker holding any role on the timelock counts as privileged and cannot confirm.
+- An attacker holding any role on the timelock counts as privileged and cannot confirm, and so does an operation whose payloads or logs contain the attacker's address or the address of a contract its calls could create.
 
 A bundle with neither phase must say `"version": 1`, so an engine that predates version 2 refuses the bundle instead of silently skipping the phase.
 

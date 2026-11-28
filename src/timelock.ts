@@ -1,4 +1,4 @@
-import { encodeAbiParameters, encodeFunctionData, keccak256, parseAbi, toBytes, toHex, zeroAddress, type Address, type Hex } from "viem";
+import { encodeAbiParameters, encodeFunctionData, keccak256, parseAbi, toBytes, toHex, zeroAddress, type Address, type Hex, type Log } from "viem";
 import type { Setup } from "./bundle";
 import { mined, type Fork } from "./anvil";
 import { readView } from "./rules";
@@ -59,7 +59,7 @@ export async function timelockRoles(fork: Fork, timelock: Address, who: Address,
   return held;
 }
 
-export type SetupApplied = { ok: true; operationId: Hex; batch: boolean; readyAt: string; executedAt: string; executor: Address; block: number };
+export type SetupApplied = { ok: true; operationId: Hex; batch: boolean; readyAt: string; executedAt: string; executor: Address; block: number; logs: Log[] };
 export type SetupResult = SetupApplied | { ok: false; reason: string };
 
 // Executes the queued operation on a fork still at its base block, the way the timelock would once
@@ -120,5 +120,5 @@ export async function applySetup(fork: Fork, s: Setup, attacker: Address, receip
   }
   if (receipt.status !== "success") return { ok: false, reason: "the queued operation reverted when executed" };
   if (!(await read<boolean>("isOperationDone", [operationId], receipt.blockNumber))) return { ok: false, reason: "the queued operation did not complete" };
-  return { ok: true, operationId, batch, readyAt: readyAt.toString(), executedAt: executedAt.toString(), executor, block: Number(receipt.blockNumber) };
+  return { ok: true, operationId, batch, readyAt: readyAt.toString(), executedAt: executedAt.toString(), executor, block: Number(receipt.blockNumber), logs: receipt.logs };
 }

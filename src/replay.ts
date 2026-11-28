@@ -1,5 +1,5 @@
-import { erc20Abi, parseAbi, zeroAddress, type Address, type Hex } from "viem";
-import { ATTACKER_ETH, bundle as bundleSchema, bundleHash, type Bundle } from "./bundle";
+import { erc20Abi, getContractAddress, parseAbi, zeroAddress, zeroHash, type Address, type Hex, type Log } from "viem";
+import { ATTACKER_ETH, bundle as bundleSchema, bundleHash, MAX_CALLS, type Bundle } from "./bundle";
 import { evaluate, hashJson, operandCall, readView, type Evaluation, type Rule } from "./rules";
 import { mined, type Fork } from "./anvil";
 import { HYPERCORE_CHAINS, isHyperCore, touchedByCall, touchedByTx } from "./hypercore";
@@ -48,13 +48,18 @@ export const isReserved = (address: string) => RESERVED.has(address.toLowerCase(
 
 const controlAbi = parseAbi([
   "function owner() view returns (address)",
+  "function pendingOwner() view returns (address)",
   "function admin() view returns (address)",
   "function hasRole(bytes32,address) view returns (bool)",
 ]);
 
+// ERC-1967's proxy admin slot. The admin is often a ProxyAdmin contract, whose owner upgrades the proxy.
+const ADMIN_SLOT = "0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103";
+
 async function controls(fork: Fork, target: Address, who: Address) {
   const probes = [
     { functionName: "owner" as const, args: [] as const },
+    { functionName: "pendingOwner" as const, args: [] as const },
     { functionName: "admin" as const, args: [] as const },
     { functionName: "hasRole" as const, args: [`0x${"00".repeat(32)}`, who] as const },
   ];
@@ -62,8 +67,24 @@ async function controls(fork: Fork, target: Address, who: Address) {
     const out = await readView(fork.pub, { address: target, abi: controlAbi, functionName: p.functionName, args: p.args });
     if (out === true || (typeof out === "string" && out.toLowerCase() === who)) return true;
   }
+  const admin = `0x${((await fork.pub.getStorageAt({ address: target, slot: ADMIN_SLOT })) ?? zeroHash).slice(-40)}` as Address;
+  if (admin === zeroAddress) return false;
+  if (admin === who) return true;
+  return (await readView<string>(fork.pub, { address: admin, abi: controlAbi, functionName: "owner" }))?.toLowerCase() === who;
+}
+
+// Whether the calldata or logs of the phase before the attacker name the attacker, or a contract its calls could
+// create. Such a phase hands the attacker access (a role, an allowance, ownership) that no fresh account has.
+function namesAttacker(attacker: Address, hexes: Hex[]) {
+  const accounts = [attacker, ...Array.from({ length: MAX_CALLS }, (_, i) => getContractAddress({ from: attacker, nonce: BigInt(i) }))].map((a) => a.slice(2).toLowerCase());
+  for (const h of hexes) {
+    const hay = h.slice(2).toLowerCase();
+    for (const a of accounts) for (let i = hay.indexOf(a); i !== -1; i = hay.indexOf(a, i + 1)) if (i % 2 === 0) return true;
+  }
   return false;
 }
+
+const logHexes = (logs: Log[]) => logs.flatMap((l) => [...l.topics, l.data] as Hex[]);
 
 async function balanceOf(fork: Fork, token: string, who: Address) {
   if (token === "eth") return (await fork.pub.getBalance({ address: who })).toString();
@@ -73,6 +94,7 @@ async function balanceOf(fork: Fork, token: string, who: Address) {
 async function send(fork: Fork, from: Address, calls: Bundle["calls"]) {
   await fork.test.impersonateAccount({ address: from });
   const txs: TxResult[] = [];
+  const logs: Log[] = [];
   for (const c of calls) {
     const hashTx = await fork.test.request({
       method: "eth_sendTransaction" as never,
@@ -80,9 +102,10 @@ async function send(fork: Fork, from: Address, calls: Bundle["calls"]) {
     }) as Hex;
     const receipt = await mined(fork, hashTx, RECEIPT_MS);
     txs.push({ status: receipt.status, gasUsed: receipt.gasUsed.toString(), created: receipt.contractAddress?.toLowerCase() ?? null });
+    logs.push(...receipt.logs);
   }
   await fork.test.stopImpersonatingAccount({ address: from });
-  return txs;
+  return { txs, logs };
 }
 
 // Blocks after `from` are mined one second apart from it, so every replay of the same calls produces the same
@@ -114,10 +137,10 @@ export async function deploy(fork: Fork, plan: DeployPlan) {
     fork.pub.getCode({ address: plan.deployer, blockNumber: pinned }),
   ]);
   const fresh = nonce === 0 && (!code || code === "0x");
-  if (!fresh) return { fresh, txs: [] as TxResult[] };
+  if (!fresh) return { fresh, txs: [] as TxResult[], logs: [] as Log[] };
   await fork.test.setBalance({ address: plan.deployer, value: plan.calls.reduce((sum, c) => sum + BigInt(c.value), 0n) });
   await pinClock(fork);
-  return { fresh, txs: await send(fork, plan.deployer, plan.calls) };
+  return { fresh, ...(await send(fork, plan.deployer, plan.calls)) };
 }
 
 // Replays a bundle on a fork that is still at its pinned block. The fork is consumed: callers
@@ -142,14 +165,17 @@ export async function replay(fork: Fork, raw: Bundle, rules: Rule[], watchTokens
   const deployed = b.deploy ? await deploy(fork, { deployer: b.deployer!, calls: b.deploy }) : null;
   const deployFailed = deployed ? !deployed.fresh || deployed.txs.some((t) => t.status !== "success") : false;
   let privileged = await controls(fork, b.target as Address, attacker);
+  const named = deployed ? namesAttacker(attacker, [...b.deploy!.flatMap((c) => [c.create ?? "0x", c.data]), ...logHexes(deployed.logs)]) : false;
 
   // A queued timelock operation runs next; the attacker then works against the post-upgrade state.
   let timelockRole = false;
+  let queuedNames = false;
   let setup: Measurement["setup"];
   if (b.setup) {
     timelockRole = (await timelockRoles(fork, b.setup.timelock, attacker, pinned)).length > 0;
     const applied = await applySetup(fork, b.setup, attacker, RECEIPT_MS);
     if (!applied.ok) return { bundleHash: hash, attackerFresh, privileged: privileged || timelockRole, txs: [], rules: [], balances: [], target: [], confirmed: false, reason: applied.reason };
+    queuedNames = namesAttacker(attacker, [...b.setup.payloads, ...logHexes(applied.logs)]);
     setup = { operationId: applied.operationId, readyAt: applied.readyAt, executedAt: applied.executedAt, executor: applied.executor };
     await pinClock(fork, BigInt(applied.block));
     privileged ||= await controls(fork, b.target as Address, attacker);
@@ -173,7 +199,7 @@ export async function replay(fork: Fork, raw: Bundle, rules: Rule[], watchTokens
   const targetBefore = await Promise.all(tokens.map((t) => balanceOf(fork, t, b.target as Address)));
 
   if (!deployed && !setup && !probing) await pinClock(fork);
-  const txs = deployFailed ? [] : await send(fork, attacker, b.calls);
+  const txs = deployFailed ? [] : (await send(fork, attacker, b.calls)).txs;
 
   const after = await evaluate(fork.pub, rules);
   const touched = new Set<string>();
@@ -196,6 +222,8 @@ export async function replay(fork: Fork, raw: Bundle, rules: Rule[], watchTokens
   else if (deployFailed) reason = `deploy call ${deployed!.txs.findIndex((t) => t.status !== "success")} reverted`;
   else if (privileged) reason = "attacker holds a privileged role on the target";
   else if (timelockRole) reason = "attacker holds a role on the timelock";
+  else if (named) reason = "the deploy calls name the attacker or a contract it creates";
+  else if (queuedNames) reason = "the queued operation names the attacker or a contract it creates";
   else if (b.claim.kind === "invariant") {
     const id = b.claim.invariantId;
     const r = ruleDeltas.find((d) => d.id === id);
@@ -226,7 +254,7 @@ export async function replay(fork: Fork, raw: Bundle, rules: Rule[], watchTokens
   const m: Measurement = {
     bundleHash: hash,
     attackerFresh,
-    privileged: privileged || timelockRole,
+    privileged: privileged || timelockRole || named || queuedNames,
     ...(deployed ? { deploy: deployed.txs } : {}),
     ...(setup ? { setup } : {}),
     txs,

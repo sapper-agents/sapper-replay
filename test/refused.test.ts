@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { parseEther, type Address } from "viem";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, parseEther, toBytes, type Abi, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { Bundle } from "../src/bundle";
 import type { Rule } from "../src/rules";
@@ -7,7 +7,7 @@ import { fork } from "../src/anvil";
 import { PROBE, PROBE_OPERATOR, TEST_TOKEN } from "../src/probe";
 import { replay, type Measurement } from "../src/replay";
 import { SETUP_ACCOUNT } from "../src/timelock";
-import { CHAIN_ID, deploy, startChain, type Chain } from "./chain";
+import { artifact, CHAIN_ID, deploy, KEYS, send, startChain, type Chain } from "./chain";
 
 // Bundles that must never confirm, whatever their calls do.
 let chain: Chain;
@@ -48,3 +48,65 @@ test("the engine's own accounts and keyless addresses cannot attack, deploy or e
     expect({ attacker: b.attacker, reason: m.reason, confirmed: m.confirmed, txs: m.txs.length }).toEqual({ attacker: b.attacker, reason, confirmed: false, txs: 0 });
   }
 }, 120_000);
+
+const fn = (abi: Abi, functionName: string, args: unknown[] = []) => encodeFunctionData({ abi, functionName, args } as never);
+
+test("an attacker that is the pending owner of an Ownable2Step contract is privileged", async () => {
+  const owner = privateKeyToAccount(KEYS[0]).address;
+  const v = await deploy(chain, "Cheats.sol", "Vault2Step", [owner]);
+  await chain.wallet(0).sendTransaction({ to: v.address, value: parseEther("5") });
+  const attacker = fresh();
+  const receipt = await send(chain, 0, v.address, v.abi, "transferOwnership", [attacker]);
+  const m = await run({ version: 1, chainId: CHAIN_ID, target: v.address, forkBlock: Number(receipt.blockNumber), attacker, calls: [{ to: v.address, data: fn(v.abi, "acceptOwnership"), value: "0" }, { to: v.address, data: fn(v.abi, "sweep"), value: "0" }], claim: { kind: "balance", token: "eth" } });
+  expect(m.txs.map((t) => t.status)).toEqual(["success", "success"]);
+  expect(m).toMatchObject({ privileged: true, confirmed: false, reason: "attacker holds a privileged role on the target" });
+}, 60_000);
+
+test("an attacker that is a proxy's ERC-1967 admin, or owns that admin, is privileged", async () => {
+  const v1 = await deploy(chain, "Vulnerable.sol", "VaultV1");
+  for (const asOwner of [false, true]) {
+    const attacker = fresh();
+    const proxy = await deploy(chain, "Vulnerable.sol", "Proxy", [v1.address]);
+    const admin = asOwner ? (await deploy(chain, "Cheats.sol", "Vault2Step", [attacker])).address : attacker;
+    const receipt = await send(chain, 0, proxy.address, proxy.abi, "changeAdmin", [admin]);
+    const m = await run({ version: 1, chainId: CHAIN_ID, target: proxy.address, forkBlock: Number(receipt.blockNumber), attacker, calls: [{ to: proxy.address, data: "0x", value: "0" }], claim: { kind: "balance", token: "eth" } });
+    expect({ asOwner, privileged: m.privileged, reason: m.reason }).toEqual({ asOwner, privileged: true, reason: "attacker holds a privileged role on the target" });
+  }
+}, 60_000);
+
+const roleToken = await artifact("Cheats.sol", "RoleToken");
+
+describe("deploy calls that hand the attacker access", () => {
+  const MINTER = keccak256(toBytes("MINTER_ROLE"));
+  const mask = (a: Address) => `0x${(BigInt(a) ^ (2n ** 160n - 1n)).toString(16).padStart(40, "0")}`;
+  async function granting(grant: (token: Address, attacker: Address) => `0x${string}`, holder?: (attacker: Address) => Address) {
+    const t = roleToken;
+    const deployer = fresh(), attacker = fresh();
+    const token = getContractAddress({ from: deployer, nonce: 0n }).toLowerCase() as Address;
+    const to = holder ? holder(attacker) : attacker;
+    return run({
+      version: 2, chainId: CHAIN_ID, target: token, forkBlock: block, deployer, attacker,
+      deploy: [{ create: encodeDeployData({ abi: t.abi, bytecode: t.bytecode.object }), data: "0x", value: "0" }, { to: token, data: grant(token, attacker), value: "0" }],
+      calls: [{ to: token, data: fn(t.abi, "mint", [to, 10n ** 24n]), value: "0" }],
+      claim: { kind: "balance", token },
+    });
+  }
+  const t = roleToken;
+
+  test("a role granted in calldata", async () => {
+    const m = await granting((_, a) => fn(t.abi, "grantRole", [MINTER, a]));
+    expect(m).toMatchObject({ privileged: true, confirmed: false, reason: "the deploy calls name the attacker or a contract it creates" });
+  }, 30_000);
+
+  test("a role granted to a contract the attacker creates", async () => {
+    const created = (a: Address) => getContractAddress({ from: a, nonce: 3n }).toLowerCase() as Address;
+    const m = await granting((_, a) => fn(t.abi, "grantRole", [MINTER, created(a)]));
+    expect(m.reason).toBe("the deploy calls name the attacker or a contract it creates");
+  }, 30_000);
+
+  test("a role only the deploy logs name", async () => {
+    const m = await granting((_, a) => fn(t.abi, "grantMasked", [MINTER, mask(a)]));
+    expect(m.deploy!.every((x) => x.status === "success")).toBe(true);
+    expect(m.reason).toBe("the deploy calls name the attacker or a contract it creates");
+  }, 30_000);
+});

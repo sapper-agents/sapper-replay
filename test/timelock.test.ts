@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { encodeFunctionData, parseEther, zeroAddress, type Address } from "viem";
+import { concat, encodeFunctionData, pad, parseEther, zeroAddress, type Address } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { bundleHash, type Bundle, type Setup } from "../src/bundle";
 import { fork } from "../src/anvil";
@@ -122,3 +122,13 @@ test("cancelling the operation on chain leaves nothing to replay against", async
   expect(m.reason).toBe("setup does not match an operation pending on the timelock at the pinned block");
 }, 60_000);
 
+
+test("a queued operation that names the attacker cannot confirm", async () => {
+  const attacker = fresh();
+  const g = await governedVault(chain, OWNER, { executors: [zeroAddress] });
+  const ping = { target: g.proxy.address, data: concat([encodeFunctionData({ abi: g.v1.abi, functionName: "totalAssets" }), pad(attacker)]) };
+  const queued = await queueBuggyUpgrade(chain, g, OWNER, { batchWith: ping });
+  const m = await run(g, queued.block, attacker, queued.setup);
+  expect(m.setup?.operationId).toBe(operationIds(queued.setup).batch);
+  expect(m).toMatchObject({ privileged: true, confirmed: false, reason: "the queued operation names the attacker or a contract it creates" });
+}, 60_000);
