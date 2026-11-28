@@ -7,9 +7,6 @@ import type { Fork } from "./anvil";
 export const HYPERCORE_CHAINS = new Set([998, 999, 99901]);
 const SYSTEM = new Set(["0x3333333333333333333333333333333333333333", "0x2222222222222222222222222222222222222222"]);
 
-// The tag a disclosure carries when its replay touched HyperCore.
-export const EVM_ONLY = "evm_only";
-
 export function isHyperCore(address: string) {
   const n = BigInt(address);
   return (n >= 0x800n && n <= 0x8ffn) || SYSTEM.has(address.toLowerCase());
@@ -32,10 +29,10 @@ export async function touchedByTx(fork: Fork, hash: Hex) {
   return out;
 }
 
-export type Read = { to: Address; data: Hex; from?: Address; value?: bigint };
+export type Read = { to: Address; data: Hex };
 
 export async function touchedByCall(fork: Fork, read: Read, block: bigint | "latest" = "latest") {
-  const call = { to: read.to, data: read.data, ...(read.from ? { from: read.from } : {}), ...(read.value ? { value: `0x${read.value.toString(16)}` } : {}) };
+  const call = { to: read.to, data: read.data };
   const tag = block === "latest" ? block : `0x${block.toString(16)}`;
   const out = new Set<string>();
   walk(await fork.test.request({ method: "debug_traceCall" as never, params: [call, tag, TRACER] as never }), out);

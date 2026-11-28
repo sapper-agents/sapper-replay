@@ -16,7 +16,7 @@ export const V4_DEPLOYMENTS: Record<number, { manager: Address; quoter: Address 
 export const V4_CHAINS = Object.keys(V4_DEPLOYMENTS).map(Number);
 const CHAIN_NAMES: Record<number, string> = { 4663: "Robinhood Chain", 99901: "Elysium" };
 
-const hex = z.string().regex(/^0x([0-9a-fA-F]{2})*$/, "hookData must be hex bytes");
+const hex = z.string().regex(/^0x([0-9a-fA-F]{2})*$/, "must be hex bytes");
 
 export const packInput = z.object({
   id: z.literal("uniswap-v4-hooks"),
@@ -52,7 +52,9 @@ export type PackError = { error: string };
 export const testPool = (hook: Address): PoolKey => ({ currency0: zeroAddress, currency1: TEST_TOKEN, fee: 3000, tickSpacing: 60, hooks: hook.toLowerCase() });
 
 export function expandPack(raw: PackInput, target: Address, chainId: number): { rules: Rule[]; watchTokens: Address[] } | PackError {
-  const input = packInput.parse(raw);
+  const parsed = packInput.safeParse(raw);
+  if (!parsed.success) return { error: parsed.error.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ") };
+  const input = parsed.data;
   const v4 = V4_DEPLOYMENTS[chainId];
   if (!v4) return { error: `Uniswap v4 hook checks are available on ${V4_CHAINS.map((id) => CHAIN_NAMES[id]).join(" and ")}.` };
   const pool = input.pool ? { ...input.pool, currency0: input.pool.currency0.toLowerCase(), currency1: input.pool.currency1.toLowerCase(), hooks: input.pool.hooks.toLowerCase() } : testPool(target);

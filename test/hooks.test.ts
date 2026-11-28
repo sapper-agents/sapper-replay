@@ -127,6 +127,8 @@ describe("uniswap v4 hook pack", () => {
     expect(invariantsRoot(parsed)).toBe(invariantsRoot(pack.rules.map(normalize)));
     expect(expandPack({ id: "uniswap-v4-hooks" }, scenarios[0]!.target, 1)).toEqual({ error: "Uniswap v4 hook checks are available on Robinhood Chain and Elysium." });
     expect("error" in expandPack({ id: "uniswap-v4-hooks", pool: { ...scenarios[0]!.pool, hooks: zeroAddress } }, scenarios[0]!.target, 4663)).toBe(true);
+    expect(expandPack({ id: "uniswap-v4-hooks", hookData: "0xzz" }, scenarios[0]!.target, 4663)).toEqual({ error: "hookData: must be hex bytes" });
+    expect("error" in expandPack({ id: "uniswap-v4-hooks", hookFeeBps: 10_001 }, scenarios[0]!.target, 4663)).toBe(true);
   });
 
   test("the committed probe and router bytecode match their source", async () => {

@@ -25,8 +25,6 @@ export const ZERO = `0x${"00".repeat(32)}` as Hex;
 
 export const receiptHash = ({ tags, ...r }: ReceiptBody) => keccak256(toBytes(canonicalJson({ ...r, payload: r.payload ?? undefined, ...(tags?.length ? { tags } : {}) })));
 
-export const hashText = (s: string) => keccak256(toBytes(s));
-
 export function verifyChain(chain: (ReceiptBody & { hash: Hex })[]) {
   let prev = ZERO;
   for (const [i, { hash, ...body }] of chain.entries()) {

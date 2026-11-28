@@ -10,7 +10,7 @@ Synced from monorepo commit `a092cbe` (branch `release/train`, the Elysium relea
 | `src/rules.ts` | `services/src/core/invariants.ts` | none |
 | `src/probe.ts` | `services/src/core/probe.ts` | none |
 | `src/packs.ts` | `services/src/core/packs.ts` | chain names inline instead of the chain table |
-| `src/receipts.ts` | `services/src/core/receipts.ts` | none |
+| `src/receipts.ts` | `services/src/core/receipts.ts` | without `hashText`, which only the services use |
 | `src/replay.ts` | `services/src/lab/replay.ts` | none |
 | `src/seed.ts`, `src/v4/` | `services/src/lab/seed.ts`, `services/src/lab/v4/` | none |
 | `src/timelock.ts` | `services/src/lab/timelock.ts` | none |

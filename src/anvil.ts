@@ -182,14 +182,3 @@ export async function mined(fork: Pick<Fork, "pub">, hash: Hex, timeoutMs = 600_
     await Bun.sleep(50);
   }
 }
-
-// Methods a lab caller may send to a fork. Anything that could reach a real network or sign is absent.
-export const READ_METHODS = new Set([
-  "eth_call", "eth_getCode", "eth_getStorageAt", "eth_getBalance", "eth_blockNumber", "eth_getBlockByNumber",
-  "eth_estimateGas", "eth_getTransactionReceipt", "eth_getLogs", "eth_chainId", "eth_getTransactionCount",
-]);
-
-export function assertForkUrl(url: string) {
-  const { hostname } = new URL(url);
-  if (hostname !== "127.0.0.1" && hostname !== "localhost") throw new Error(`refusing non-local RPC ${hostname}`);
-}
