@@ -7,7 +7,7 @@ import { invariantsRoot, ruleSet } from "./rules";
 import { fork, type Fork } from "./anvil";
 import { passes, replay, resultHash, watchedAssets } from "./replay";
 import { commitmentOf, voteCommitmentOf } from "./commitment";
-import { ballot, rate, rootCause, SEVERITIES, type Prices, type Severity } from "./rubric";
+import { ballot, priceTable, rate, rootCause, SEVERITIES, type Prices, type Severity } from "./rubric";
 
 const DEADLINE_S = 900;
 
@@ -65,8 +65,6 @@ const { values, positionals } = (() => {
   }
 })();
 
-const prices = z.record(z.string(), z.object({ usd: z.number().nonnegative(), decimals: z.number().int().min(0).max(36) }));
-
 async function read<S extends z.ZodType>(schema: S, path: string | undefined, flag: string): Promise<z.output<S>> {
   if (!path) return fail(`${flag} is required (see sapper-replay --help)`);
   const file = Bun.file(path);
@@ -115,7 +113,7 @@ const deadline = values.deadline === undefined ? DEADLINE_S : /^[1-9]\d{0,4}$/.t
 
 const b = await readBundle(values.bundle);
 const rules = await readRules(values.rules);
-const table: Prices | undefined = values.prices ? await read(prices, values.prices, "--prices") : undefined;
+const table: Prices | undefined = values.prices ? await read(priceTable, values.prices, "--prices") : undefined;
 const tokens = values.tokens?.split(",").map((t) => t.trim()).filter(Boolean) ?? [];
 try {
   watchedAssets(tokens);

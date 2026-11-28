@@ -9,4 +9,4 @@ export { applySetup, cancelCalldata, hashOperation, hashOperationBatch, operatio
 export { EVM_ONLY, HYPERCORE_CHAINS, isHyperCore, touchedByCall, touchedByTx } from "./hypercore";
 export { deploy, passes, replay, resultHash, UNAVAILABLE, type DeployPlan, type Measurement } from "./replay";
 export { commitmentOf, voteCommitmentOf, RULING, SEVERITY } from "./commitment";
-export { ballot, gainUsd, rate, rootCause, SEVERITIES, type Ballot, type Prices, type Severity } from "./rubric";
+export { ballot, gainUsd, priceTable, rate, rootCause, SEVERITIES, type Ballot, type Prices, type Severity } from "./rubric";

@@ -94,7 +94,7 @@ bun src/cli.ts root --rules rules.json
 - `--finding`, `--checker` and `--salt` add `commitment`, the value `SapperCheckerNet.commit` expects for this replay.
 - `--prices` rates the finding with the public rubric and adds `rubric`. With `--rated`, the severity the finding was rated at, the output adds the dispute `ballot`, and `voteCommitment` when the three values above are given. `--duplicate` marks the root cause as already found. Checkers vote on disputes from the Elysium release on.
 
-A prices file gives each asset's dollar price and decimals, keyed by `eth` or a lowercase token address:
+A prices file gives each asset's dollar price and decimals, keyed by `eth` or a token address in any case:
 
 ```json
 { "eth": { "usd": 3000, "decimals": 18 }, "0x…": { "usd": 1, "decimals": 6 } }

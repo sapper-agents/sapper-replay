@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { Bundle } from "../src/bundle";
 import { voteCommitmentOf } from "../src/commitment";
 import type { Measurement } from "../src/replay";
-import { ballot, rate, rootCause } from "../src/rubric";
+import { ballot, priceTable, rate, rootCause } from "../src/rubric";
 
 const target = "0x00000000000000000000000000000000000000aa" as const;
 const usdc = "0x00000000000000000000000000000000000000cc";
@@ -47,4 +47,15 @@ test("a dispute ballot keeps, lowers or rejects from the replay", () => {
   expect(ballot("High", "Critical", false)).toEqual({ ruling: "Keep", severity: "High" });
   expect(ballot("Medium", "Low", true)).toEqual({ ruling: "Duplicate", severity: "Medium" });
   expect(voteCommitmentOf(`0x${"11".repeat(32)}`, target, "Lower", "High", `0x${"22".repeat(32)}`)).toMatch(/^0x[0-9a-f]{64}$/);
+});
+
+test("a prices file is keyed by eth or a token address, in any case", () => {
+  const checksummed = "0x00000000000000000000000000000000000000Cc";
+  const table = priceTable.parse({ ETH: { usd: 3000, decimals: 18 }, [checksummed]: { usd: 1, decimals: 6 } });
+  expect(table).toEqual(prices);
+  const b = bundle([{ to: target, data: "0x11111111", value: "0" }]);
+  expect(rate(b, m([["eth", 0n], [usdc, 20_000n * k]], [["eth", 0n], [usdc, -20_000n * k]]), [], table).gainUsd).toBe(20_000);
+  const issues = (raw: unknown) => priceTable.safeParse(raw).error?.issues.map((i) => `${i.path.join(".")} ${i.message}`);
+  expect(issues({ usdc: { usd: 1, decimals: 6 } })).toEqual(["usdc is not eth or a token address"]);
+  expect(issues({ [usdc]: { usd: 1, decimals: 6 }, [checksummed]: { usd: 2, decimals: 6 } })).toEqual([`${checksummed} prices ${usdc} a second time`]);
 });
