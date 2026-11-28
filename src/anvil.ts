@@ -138,15 +138,19 @@ async function launch(opts: ForkOpts) {
 }
 
 // A bundle names its chain and the hash covers it, so a fork of the wrong chain (a misconfigured RPC) must fail
-// loudly instead of measuring another chain's state.
-async function assertUpstreamChain(upstream: string, chainId: number) {
-  const served = await createPublicClient({ transport: http(upstream, { timeout: 15_000, retryCount: 2 }) }).getChainId();
+// loudly instead of measuring another chain's state. A block the chain has not reached yet is caught here too, before
+// anvil starts and fails on it with an answer that names neither.
+async function assertUpstream(upstream: string, chainId: number, block: number) {
+  const client = createPublicClient({ transport: http(upstream, { timeout: 15_000, retryCount: 2 }) });
+  const served = await client.getChainId();
   if (served !== chainId) throw new Error(`upstream RPC serves chain ${served}, the fork needs chain ${chainId}`);
+  const head = await client.getBlockNumber();
+  if (BigInt(block) > head) throw new Error(`forkBlock ${block} is past the head of chain ${chainId}, which is at block ${head}`);
 }
 
 export async function fork(opts: ForkOpts): Promise<Fork> {
   await assertAnvil();
-  await assertUpstreamChain(opts.upstream, opts.chainId);
+  await assertUpstream(opts.upstream, opts.chainId, opts.block);
   const { proc, url } = await start(opts);
   // anvil retries the upstream itself; a client retry would only resend a request whose failure must surface.
   const transport = http(url, { timeout: 60_000, retryCount: 0 });

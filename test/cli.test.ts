@@ -218,13 +218,13 @@ test("--deadline stops a replay that hangs, and its fork, and exits 1", async ()
   }
 }, 60_000);
 
-// An upstream that answers only eth_chainId: anvil never finishes fetching the fork's starting state.
+// An upstream that answers only the chain id and head checks: anvil never finishes fetching the fork's starting state.
 function deadUpstream() {
   const server = Bun.serve({
     port: 0,
     async fetch(req) {
       const body = await req.text();
-      if (body.includes("eth_chainId")) return fetch(chain.url, { method: "POST", headers: { "content-type": "application/json" }, body });
+      if (/"eth_(chainId|blockNumber)"/.test(body)) return fetch(chain.url, { method: "POST", headers: { "content-type": "application/json" }, body });
       return new Promise<Response>(() => {});
     },
   });

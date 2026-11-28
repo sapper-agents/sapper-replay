@@ -38,6 +38,11 @@ test("a fork refuses an RPC that serves another chain", async () => {
   await expect(fork({ upstream: home.url, block: 0, chainId: BASE })).rejects.toThrow(`upstream RPC serves chain ${CHAIN_ID}, the fork needs chain ${BASE}`);
 });
 
+test("a fork refuses a block past the chain's head before anvil starts", async () => {
+  const head = Number(await home.pub.getBlockNumber());
+  await expect(fork({ upstream: home.url, block: head + 1, chainId: CHAIN_ID })).rejects.toThrow(`forkBlock ${head + 1} is past the head of chain ${CHAIN_ID}, which is at block ${head}`);
+});
+
 test("the bundle hash covers the chain", () => {
   const b: Bundle = { version: 1, chainId: BASE, target: scenario.target, forkBlock: block, attacker: fresh(), calls: [{ to: scenario.target, data: "0x", value: "0" }], claim: { kind: "balance", token: "eth" } };
   expect(bundleHash(b)).not.toBe(bundleHash({ ...b, chainId: CHAIN_ID }));
