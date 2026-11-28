@@ -1,9 +1,10 @@
-import { erc20Abi, parseAbi, type Address, type Hex } from "viem";
+import { erc20Abi, parseAbi, zeroAddress, type Address, type Hex } from "viem";
 import { ATTACKER_ETH, bundle as bundleSchema, bundleHash, type Bundle } from "./bundle";
 import { evaluate, hashJson, operandCall, readView, type Evaluation, type Rule } from "./rules";
 import { mined, type Fork } from "./anvil";
-import { HYPERCORE_CHAINS, touchedByCall, touchedByTx } from "./hypercore";
-import { applySetup, timelockRoles } from "./timelock";
+import { HYPERCORE_CHAINS, isHyperCore, touchedByCall, touchedByTx } from "./hypercore";
+import { applySetup, SETUP_ACCOUNT, timelockRoles } from "./timelock";
+import { PROBE, PROBE_OPERATOR, TEST_TOKEN } from "./probe";
 import { hasProbes, prepareProbes, type Seeded } from "./seed";
 
 export type TxResult = { status: "success" | "reverted"; gasUsed: string; created: string | null };
@@ -38,6 +39,12 @@ export const UNAVAILABLE = hashJson({ unavailable: true });
 // A fork that stalls on its archive node leaves a transaction pending. Past this the replay fails, and its job
 // runs again on a fresh fork.
 const RECEIPT_MS = 120_000;
+
+// Accounts the engine acts as itself, and addresses nobody holds a key for: the zero address, the precompiles from
+// 0x01 to 0x0a and HyperCore's system addresses. A bundle sending from one of them could spend the probe's funds or
+// act with the engine's own access.
+const RESERVED = new Set([PROBE, PROBE_OPERATOR, TEST_TOKEN, SETUP_ACCOUNT].map((a) => a.toLowerCase()));
+export const isReserved = (address: string) => RESERVED.has(address.toLowerCase()) || BigInt(address) <= 0x0an || isHyperCore(address);
 
 const controlAbi = parseAbi([
   "function owner() view returns (address)",
@@ -127,6 +134,8 @@ export async function replay(fork: Fork, raw: Bundle, rules: Rule[], watchTokens
     fork.pub.getCode({ address: attacker, blockNumber: pinned }),
   ]);
   const attackerFresh = nonce === 0 && (!code || code === "0x");
+  const reserved = ([["attacker", b.attacker], ["deployer", b.deployer], ["setup executor", b.setup?.executor]] as const).find(([, a]) => a && isReserved(a));
+  if (reserved) return { bundleHash: hash, attackerFresh, privileged: false, txs: [], rules: [], balances: [], target: [], confirmed: false, reason: `${reserved[0]} is a reserved address` };
 
   // Code under review that is not on chain yet is deployed first, so every "before" reading, including whether
   // the attacker holds a role, is taken from the deployed state.
