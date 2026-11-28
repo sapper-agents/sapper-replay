@@ -110,3 +110,16 @@ describe("deploy calls that hand the attacker access", () => {
     expect(m.reason).toBe("the deploy calls name the attacker or a contract it creates");
   }, 30_000);
 });
+
+test("a target with no code before the attacker's calls cannot confirm", async () => {
+  const selfMint = await artifact("Cheats.sol", "SelfMint");
+  const attacker = fresh();
+  const own = getContractAddress({ from: attacker, nonce: 0n }).toLowerCase() as Address;
+  const v1 = await run({ version: 1, chainId: CHAIN_ID, target: own, forkBlock: block, attacker, calls: [{ create: encodeDeployData({ abi: selfMint.abi, bytecode: selfMint.bytecode.object }), data: "0x", value: "0" }], claim: { kind: "balance", token: own } });
+  expect(v1.txs[0]!.created).toBe(own);
+  expect(v1).toMatchObject({ confirmed: false, reason: "target has no code at the pinned block" });
+
+  const deployer = fresh();
+  const v2 = await run({ ...plain(fresh()), version: 2, target: getContractAddress({ from: deployer, nonce: 1n }).toLowerCase() as Address, deployer, deploy: [{ create: encodeDeployData({ abi: selfMint.abi, bytecode: selfMint.bytecode.object }), data: "0x", value: "0" }] });
+  expect(v2).toMatchObject({ confirmed: false, reason: "target has no code before the attacker's calls" });
+}, 60_000);

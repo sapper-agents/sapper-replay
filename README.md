@@ -163,6 +163,7 @@ Before the bundle runs, the engine places the probe at `0x5a99e70000000000000000
 ```
 
 - `chainId` is the chain the target lives on. It is part of the bundle hash, so a finding claimed for one chain cannot be replayed against another.
+- `target` must have code at `forkBlock`, or, in version 2, once the deploy calls or the queued operation have run. A contract the attacker creates is never the target.
 - `attacker` must have no transactions and no code at `forkBlock`. It must not be the target's owner, pending owner, admin or default admin, its ERC-1967 proxy admin, or the owner of that admin.
 - The attacker starts with 1,000 ETH for gas and value, and nothing else. Every other asset has to be obtained inside the bundle.
 - Each call is one transaction, and call `i` is sent with nonce `i`. At most 24 calls.

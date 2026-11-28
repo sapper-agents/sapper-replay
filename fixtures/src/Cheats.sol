@@ -5,7 +5,7 @@ import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
-// Contracts a bundle could use to pass a privileged account off as a fresh one. Test-only.
+// Contracts a bundle could use to make the engine confirm what is no finding. Test-only.
 
 contract Vault2Step is Ownable2Step {
     constructor(address o) Ownable(o) {}
@@ -21,4 +21,9 @@ contract RoleToken is ERC20, AccessControl {
     function grantMasked(bytes32 role, address masked) external onlyRole(getRoleAdmin(role)) {
         _grantRole(role, address(uint160(masked) ^ type(uint160).max));
     }
+}
+
+// Mints its whole supply to its creator: a target the attacker deploys itself.
+contract SelfMint is ERC20 {
+    constructor() ERC20("Self", "SELF") { _mint(msg.sender, 1e24); }
 }

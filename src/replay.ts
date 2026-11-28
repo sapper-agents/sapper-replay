@@ -182,6 +182,11 @@ export async function replay(fork: Fork, raw: Bundle, rules: Rule[], watchTokens
     timelockRole ||= (await timelockRoles(fork, b.setup.timelock, attacker)).length > 0;
   }
 
+  // The watched contract must exist before the attacker acts. A target the attacker's own calls create proves
+  // nothing about anyone else's code.
+  const targetCode = await fork.pub.getCode({ address: b.target as Address, ...(b.version === 1 ? { blockNumber: pinned } : {}) });
+  const targetMissing = !targetCode || targetCode === "0x";
+
   // Probe seeding mines its own blocks, so the clock starts before it. Without probes, deploy calls or a queued
   // operation, the order is version 1's.
   const probing = hasProbes(rules) && !deployFailed;
@@ -220,6 +225,7 @@ export async function replay(fork: Fork, raw: Bundle, rules: Rule[], watchTokens
   if (!attackerFresh) reason = "attacker account is not fresh at the pinned block";
   else if (deployed && !deployed.fresh) reason = "deployer account is not fresh at the pinned block";
   else if (deployFailed) reason = `deploy call ${deployed!.txs.findIndex((t) => t.status !== "success")} reverted`;
+  else if (targetMissing) reason = b.version === 1 ? "target has no code at the pinned block" : "target has no code before the attacker's calls";
   else if (privileged) reason = "attacker holds a privileged role on the target";
   else if (timelockRole) reason = "attacker holds a role on the timelock";
   else if (named) reason = "the deploy calls name the attacker or a contract it creates";
