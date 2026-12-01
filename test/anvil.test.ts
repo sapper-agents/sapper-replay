@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { assertAnvil, fork, mined, ready } from "../src/anvil";
 import { CHAIN_ID, startChain } from "./chain";
 
-test("forks of HyperEVM and its testnet take the large-block gas limit, not the pinned block's", async () => {
-  for (const chainId of [998, 999]) {
+test("HyperEVM and Scroll forks use the large-block gas limit", async () => {
+  for (const chainId of [998, 999, 534352]) {
     const upstream = await startChain(undefined, chainId, ["--gas-limit", "3000000"]);
     try {
       await upstream.test.mine({ blocks: 1 });

@@ -16,7 +16,7 @@ export type Fork = {
 
 // Block gas limits a fork must not take from its pinned block. HyperEVM and its testnet alternate small blocks with
 // large 30M-gas ones; a fork pinned at a small block would refuse transactions the chain accepts.
-export const FORK_GAS_LIMITS: Record<number, number> = { 998: 30_000_000, 999: 30_000_000 };
+export const FORK_GAS_LIMITS: Record<number, number> = { 998: 30_000_000, 999: 30_000_000, 534352: 30_000_000 };
 
 // How long anvil waits on each request to the upstream archive node, and how many times it retries one that timed
 // out. A request that still fails reaches the replay as an error, and the replay stops instead of measuring it.
